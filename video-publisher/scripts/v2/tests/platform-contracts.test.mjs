@@ -74,6 +74,14 @@ test("Bilibili upload waits for a real input and performs one bounded route reco
   assert.match(source, /attempt<=20/, "a silent injection failure must stop quickly instead of consuming the full upload window");
 });
 
+test("Bilibili recognizes an exact saved-draft editor after the local filename disappears", () => {
+  const source = fs.readFileSync(path.join(PLATFORM_DIR, "bilibili.mjs"), "utf8");
+  assert.match(source, /savedDraftEdit/);
+  assert.match(source, /searchParams\.get\('draftId'\)/);
+  assert.match(source, /title===expectedTitle/);
+  assert.match(source, /anyUploaded&&\(filenameVisible\|\|savedDraftEdit\)/);
+});
+
 test("Bilibili cover repair continues after a rejected tag and preserves the blocker", () => {
   const source = fs.readFileSync(path.join(PLATFORM_DIR, "bilibili.mjs"), "utf8");
   const start = source.indexOf("async function mutateBilibili");
@@ -86,4 +94,29 @@ test("Bilibili cover repair continues after a rejected tag and preserves the blo
   assert.ok(tagFailure >= 0 && coverRepair > tagFailure, "cover repair must run after recording a tag rejection");
   assert.ok(finalReturn > coverRepair, "the original typed blocker must survive after independent cover repair");
   assert.doesNotMatch(mutation.slice(tagFailure, coverRepair), /return /, "tag rejection must not return before cover repair");
+});
+
+test("Bilibili cover strategy uploads a supplied cover or idempotently applies platform AI", () => {
+  const source = fs.readFileSync(path.join(PLATFORM_DIR, "bilibili.mjs"), "utf8");
+  assert.match(source, /bilibiliCoverStrategy/);
+  assert.match(source, /async function ensureBilibiliPlatformAiCoverV2/);
+  assert.match(source, /handleGenerateAiCover/);
+  assert.match(source, /handleSelectAiCover/);
+  assert.match(source, /aiCover\.list/);
+  assert.match(source, /pic43/);
+  assert.match(source, /coverComponent/);
+  assert.match(source, /coverList/);
+  assert.match(source, /hdslb\\\.com\\\/bfs\\\/archive/);
+  assert.match(source, /requiresFreshUpload/);
+  assert.doesNotMatch(source.slice(source.indexOf("async function ensureBilibiliPlatformAiCoverV2"), source.indexOf("async function mutateBilibili")), /template-list/, "saved-draft templates are not AI cover generation");
+  assert.match(source, /source:'platform-ai'/);
+  assert.match(source, /expectedReceipts\.cover/);
+
+  const start = source.indexOf("async function mutateBilibili");
+  const end = source.indexOf("async function quarantineBilibili", start);
+  const mutation = source.slice(start, end);
+  assert.match(mutation, /bilibiliCoverStrategy==='custom'/);
+  assert.match(mutation, /uploadBilibiliCoverV2\(\)/);
+  assert.match(mutation, /bilibiliCoverStrategy==='platform-ai'/);
+  assert.match(mutation, /ensureBilibiliPlatformAiCoverV2\(\)/);
 });

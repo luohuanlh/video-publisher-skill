@@ -54,3 +54,20 @@ WeChat Channels: both the personal-profile 3:4 and share-card 4:3 URLs must chan
 ```
 
 Existing-cover upload operations remain in the single UI queue.
+
+## Bilibili Platform AI Fallback
+
+This is separate from existing-file upload. Use it only when the package explicitly sets:
+
+```json
+{
+  "bilibiliCoverStrategy": "platform-ai",
+  "cover": { "uploadCustomCover": false }
+}
+```
+
+The Bilibili adapter invokes the exact `.cover` component's native `handleGenerateAiCover` method while the freshly uploaded local `File` still exists. Wait for `aiCover.list` to contain a result with both 4:3 and 16:9 URLs, apply it through the same component's `handleSelectAiCover`, and require the exact generated URL in the live cover store/main card. Native AI results currently use `i0.hdslb.com/bfs/archive/`; existing-file receipts may use `biliimg.com` / `archive.biliimg.com`. Persist that URL as a receipt with `source: "platform-ai"`; a later verify must find the same URL before the cover gate passes. Do not treat the trigger, synthetic progress, an empty `task_id=0`, or a modal preview as success.
+
+A saved-draft editor has no local `File`, so Bilibili's native `manualStartAiCover` cannot create a task there. Return an explicit fresh-upload requirement; do not substitute the cover-studio template because that is not AI generation.
+
+When a local cover is supplied, require `bilibiliCoverStrategy: "custom"` and the existing 4:3 receipt flow. An invalid supplied file is a typed asset blocker, never permission to switch to platform AI.

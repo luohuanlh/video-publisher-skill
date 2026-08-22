@@ -6,6 +6,7 @@ const bilibiliVideoName = videoPath.split('/').pop();
 const bilibiliVideoStem = bilibiliVideoName.replace(/\.[^.]+$/,'');
 const bilibiliCustomCover = pkg.cover?.uploadCustomCover === true;
 const bilibiliCoverPath = String(pkg.cover?.horizontal4x3Path || '');
+const bilibiliCoverStrategy = String(pkg.bilibiliCoverStrategy || (bilibiliCustomCover?'custom':'platform-default'));
 
 async function inspectBilibili() {
   const state=await js(String.raw`((expectedName,expectedStem,expectedTitle,expectedDescription,requestedTags,allowedAutoTags) => {
@@ -17,26 +18,27 @@ async function inspectBilibili() {
     const creationInput=String([...document.querySelectorAll('input')].find(el=>(el.placeholder||'').includes('创作声明'))?.value||'');
     const selected=[...document.querySelectorAll('li,div,span,p')].map(el=>({text:compact(el.innerText||el.textContent||''),cls:String(el.className||''),aria:el.getAttribute('aria-selected')})).filter(item=>item.text&&(/selected/i.test(item.cls)||item.aria==='true'));
     const noMark=/内容无需标注/.test(creationInput)||selected.some(item=>item.text==='内容无需标注');const selfMade=/内容为自制|未经作者允许，禁止转载/.test(creationInput)||selected.some(item=>/^内容为自制/.test(item.text)||/未经作者允许，禁止转载/.test(item.text));
-    const anyUploaded=/上传完成/.test(text);const filenameVisible=text.includes(expectedName)||text.includes(expectedStem);const uploaded=anyUploaded&&filenameVisible;const uploading=/上传中|转码中|上传进度|\d{1,3}%/.test(text)&&!anyUploaded;const failed=/上传失败|网络错误/.test(text);
+    const anyUploaded=/上传完成/.test(text);const filenameVisible=text.includes(expectedName)||text.includes(expectedStem);const currentUrl=new URL(location.href);const savedDraftEdit=Boolean(currentUrl.searchParams.get('draftId'))&&title===expectedTitle;const uploaded=anyUploaded&&(filenameVisible||savedDraftEdit);const uploading=/上传中|转码中|上传进度|\d{1,3}%/.test(text)&&!anyUploaded;const failed=/上传失败|网络错误/.test(text);
     const loginRequired=/扫码登录|请登录|登录后|安全验证|验证码/.test(text)&&!/发布视频|内容管理/.test(text);
     const restoreBanner=/本地浏览器存在.*未提交的视频|继续编辑/.test(text);const identityMatches=!restoreBanner&&(!anyUploaded||filenameVisible||title===expectedTitle);
-    const coverRoot=document.querySelector('.cover .cover-content,.cover-content');
-    const urls=[...(coverRoot?.querySelectorAll('.cover-img,img,[style]')||[])].flatMap(el=>{const values=[];if(el.src)values.push(el.src);const bg=getComputedStyle(el).backgroundImage;const match=bg.match(/url\(["']?([^"')]+)/);if(match)values.push(match[1]);return values}).filter(src=>/blob:|biliimg|archive\.biliimg/.test(src));
+    const coverRoot=document.querySelector('.cover .cover-content,.cover-content');const coverComponent=document.querySelector('.cover')?.__vue__;const coverList=Array.isArray(coverComponent?.coverList)?coverComponent.coverList:[];
+    const domUrls=[...(coverRoot?.querySelectorAll('.cover-img,img,[style]')||[])].flatMap(el=>{const values=[];if(el.src)values.push(el.src);const bg=getComputedStyle(el).backgroundImage;const match=bg.match(/url\(["']?([^"')]+)/);if(match)values.push(match[1]);return values});const storeUrls=coverList.flatMap(item=>[item?.main?.edited,item?.main?.origin,item?.extra?.edited,item?.extra?.origin]);const urls=[...domUrls,...storeUrls].filter(src=>typeof src==='string'&&(/blob:|biliimg|archive\.biliimg/.test(src)||/https:\/\/i\d+\.hdslb\.com\/bfs\/archive\//.test(src)));
     const dialogs=[...document.querySelectorAll('[role="dialog"],.bcc-dialog,.bcc-modal,[class*="modal-mask"],[class*="dialog-mask"]')].map(el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return {text:compact(el.innerText||el.textContent||'').slice(0,500),cls:String(el.className||''),w:r.width,h:r.height,display:s.display,visibility:s.visibility,opacity:s.opacity}}).filter(item=>item.w>20&&item.h>20&&item.display!=='none'&&item.visibility!=='hidden'&&!(/leave-active/.test(item.cls)&&Number(item.opacity)===0));
-    return {text:text.slice(0,3000),title,desc,chips,missing,duplicates:[...new Set(duplicates)],malformed:[...new Set(malformed)],unexpected:[...new Set(unexpected)],creationInput,noMark,selfMade,anyUploaded,uploaded,uploading,failed,filenameVisible,loginRequired,restoreBanner,identityMatches,coverUrls:[...new Set(urls)],dialogs}
+    return {text:text.slice(0,3000),title,desc,chips,missing,duplicates:[...new Set(duplicates)],malformed:[...new Set(malformed)],unexpected:[...new Set(unexpected)],creationInput,noMark,selfMade,anyUploaded,uploaded,uploading,failed,filenameVisible,savedDraftEdit,loginRequired,restoreBanner,identityMatches,coverUrls:[...new Set(urls)],dialogs}
   })(${JSON.stringify(bilibiliVideoName)},${JSON.stringify(bilibiliVideoStem)},${JSON.stringify(bilibiliTitle)},${JSON.stringify(bilibiliDescription)},${JSON.stringify(bilibiliTags)},${JSON.stringify(bilibiliAllowedAutoTags)})`);
   const buttons=await inspectFinalButtons(/^立即投稿$/);const finalButton=buttons.find(button=>button.buttonish)||buttons[0]||null;const receipt=expectedReceipts.cover||null;
-  const customCoverOk=Boolean(bilibiliCustomCover&&receipt&&receipt.assetPath===bilibiliCoverPath&&receipt.ratio==='4:3'&&receipt.afterUrl&&state.coverUrls.includes(receipt.afterUrl));
-  const defaultCoverOk=!bilibiliCustomCover&&(/封面设置|更换封面|封面/.test(state.text));
+  const customCoverOk=Boolean(bilibiliCoverStrategy==='custom'&&bilibiliCustomCover&&receipt&&receipt.assetPath===bilibiliCoverPath&&receipt.ratio==='4:3'&&receipt.afterUrl&&state.coverUrls.includes(receipt.afterUrl));
+  const platformAiCoverOk=Boolean(bilibiliCoverStrategy==='platform-ai'&&receipt&&receipt.source==='platform-ai'&&receipt.afterUrl&&state.coverUrls.includes(receipt.afterUrl));
+  const defaultCoverOk=bilibiliCoverStrategy==='platform-default'&&(/封面设置|更换封面|封面/.test(state.text));
   return {gates:{
     authenticated:state.loginRequired?failedGate({loginRequired:true}):okGate({url:PLATFORM_URLS.bilibili}),
-    draftIdentity:state.identityMatches?okGate({filenameVisible:state.filenameVisible,title:state.title}):failedGate({foreign:true,title:state.title,expectedName:bilibiliVideoName}),
-    video:state.uploaded&&!state.uploading&&!state.failed?okGate({filename:bilibiliVideoName,stable:true,anyUploaded:state.anyUploaded,filenameVisible:state.filenameVisible}):failedGate({uploaded:state.uploaded,uploading:state.uploading,failed:state.failed,restoreBanner:state.restoreBanner,anyUploaded:state.anyUploaded,filenameVisible:state.filenameVisible}),
+    draftIdentity:state.identityMatches?okGate({filenameVisible:state.filenameVisible,savedDraftEdit:state.savedDraftEdit,title:state.title}):failedGate({foreign:true,title:state.title,expectedName:bilibiliVideoName}),
+    video:state.uploaded&&!state.uploading&&!state.failed?okGate({filename:bilibiliVideoName,stable:true,anyUploaded:state.anyUploaded,filenameVisible:state.filenameVisible,savedDraftEdit:state.savedDraftEdit}):failedGate({uploaded:state.uploaded,uploading:state.uploading,failed:state.failed,restoreBanner:state.restoreBanner,anyUploaded:state.anyUploaded,filenameVisible:state.filenameVisible,savedDraftEdit:state.savedDraftEdit}),
     title:state.title===bilibiliTitle?okGate({expected:bilibiliTitle,actual:state.title}):failedGate({expected:bilibiliTitle,actual:state.title}),
     description:state.desc===compactText(bilibiliDescription)?okGate({expected:bilibiliDescription,actual:state.desc}):failedGate({expected:bilibiliDescription,actual:state.desc}),
     tags:state.missing.length===0&&state.malformed.length===0&&state.duplicates.length===0&&state.unexpected.length===0?okGate({requested:bilibiliTags,chips:state.chips,allowedAuto:bilibiliAllowedAutoTags}):failedGate({requested:bilibiliTags,chips:state.chips,missing:state.missing,malformed:state.malformed,duplicates:state.duplicates,unexpected:state.unexpected,allowedAuto:bilibiliAllowedAutoTags}),
     original:state.noMark&&state.selfMade?okGate({noMark:true,selfMade:true,inputValue:state.creationInput}):failedGate({noMark:state.noMark,selfMade:state.selfMade,inputValue:state.creationInput}),
-    cover:customCoverOk||defaultCoverOk?okGate({custom:bilibiliCustomCover,urls:state.coverUrls,receipt}):failedGate({custom:bilibiliCustomCover,urls:state.coverUrls,receipt,reason:bilibiliCustomCover&&!receipt?'custom cover receipt missing':'cover not verified'}),
+    cover:customCoverOk||platformAiCoverOk||defaultCoverOk?okGate({strategy:bilibiliCoverStrategy,custom:bilibiliCustomCover,urls:state.coverUrls,receipt}):failedGate({strategy:bilibiliCoverStrategy,custom:bilibiliCustomCover,urls:state.coverUrls,receipt,reason:bilibiliCoverStrategy==='custom'&&!receipt?'custom cover receipt missing':bilibiliCoverStrategy==='platform-ai'&&!receipt?'platform AI cover receipt missing':'cover not verified'}),
     noBlockingDialog:state.dialogs.length===0?okGate({active:[]}):failedGate({active:state.dialogs}),
     finalButton:finalButton&&!finalButton.disabled?okGate(finalButton):failedGate({buttons}),
   },evidence:{pageSample:state.text}};
@@ -226,6 +228,37 @@ async function uploadBilibiliCoverV2(){
   return {ok:true,frameworkFallbackUsed,primaryClickError,receipt:{assetPath:bilibiliCoverPath,ratio:'4:3',beforeUrls:before,afterUrl}};
 }
 
+async function ensureBilibiliPlatformAiCoverV2(){
+  const beforeState=await inspectBilibili();
+  if(beforeState.gates.cover.ok)return {ok:true,skipped:true,reason:'already_verified',receipt:expectedReceipts.cover||null};
+  const before=beforeState.gates.cover.evidence?.urls||[];
+  await activateBilibiliUploadLifecycle();
+  const started=await js(String.raw`(() => {const cover=document.querySelector('.cover')?.__vue__;if(!cover)return {ok:false,reason:'bilibili cover component missing'};if(cover.showCoverEditor&&typeof cover.closeCoverEditor==='function')cover.closeCoverEditor();if(!cover.file)return {ok:false,requiresFreshUpload:true,reason:'B站已保存草稿不再保留本地 File，智能封面必须在首次上传后、存草稿前生成'};const aiCover=JSON.parse(JSON.stringify(cover.aiCover||{}));const ready=Array.isArray(aiCover.list)&&aiCover.list.some(item=>item?.pic43&&item?.pic);if(!ready&&!aiCover.triggered){if(typeof cover.handleGenerateAiCover!=='function')return {ok:false,reason:'bilibili handleGenerateAiCover missing'};cover.handleGenerateAiCover()}return {ok:true,started:!ready&&!aiCover.triggered,alreadyReady:ready,aiCover}})()`);
+  if(!started.ok)return started;
+  let lastState=null;
+  for(let poll=0;poll<360;poll+=1){
+    if(poll%6===0)await activateBilibiliUploadLifecycle();
+    const current=await js(String.raw`(() => {const cover=document.querySelector('.cover')?.__vue__;if(!cover)return {ok:false,reason:'bilibili cover component missing'};const aiCover=JSON.parse(JSON.stringify(cover.aiCover||{}));const list=Array.isArray(aiCover.list)?aiCover.list:[];const candidateIndex=list.findIndex(item=>item?.pic43&&item?.pic);return {ok:true,hasFile:Boolean(cover.file),taskId:Number(aiCover.task_id||0),state:Number(aiCover.state),progress:Number(aiCover.progress||0),triggered:aiCover.triggered===true,listLength:list.length,candidateIndex,candidate:candidateIndex>=0?list[candidateIndex]:null}})()`);
+    lastState=current;
+    if(!current.ok)return current;
+    if(current.candidate){
+      const applied=await js(String.raw`((index) => {const cover=document.querySelector('.cover')?.__vue__;const list=Array.isArray(cover?.aiCover?.list)?cover.aiCover.list:[];const candidate=list[index];const content=cover?.$refs?.coverContent;if(!cover||typeof content?.handleSelectAiCover!=='function'||!candidate?.pic43||!candidate?.pic)return {ok:false,reason:'bilibili generated AI cover candidate missing'};content.handleSelectAiCover(candidate,0);return {ok:true,index,cover_4_3:candidate.pic43,cover_16_9:candidate.pic,itemState:candidate.itemState??null,id:candidate.id??null,tmplId:candidate.tmpl_id??null}})(${JSON.stringify(current.candidateIndex)})`);
+      if(!applied.ok)return applied;
+      await wait(2);
+      const after=await inspectBilibili();
+      const urls=after.gates.cover.evidence?.urls||[];
+      const expected=[applied.cover_4_3,applied.cover_16_9].filter(Boolean);
+      const isAccepted=url=>/archive\.biliimg|biliimg/.test(url)||/https:\/\/i\d+\.hdslb\.com\/bfs\/archive\//.test(url);
+      const afterUrl=urls.find(url=>expected.includes(url))||urls.find(url=>!before.includes(url)&&isAccepted(url))||urls.find(isAccepted);
+      if(!afterUrl)return {ok:false,reason:'bilibili AI cover candidate did not reach the main cover card',started,lastState,applied,before,after:urls};
+      return {ok:true,started,lastState,applied,receipt:{source:'platform-ai',triggerMode:'native-ai',ratio:'4:3',taskId:current.taskId,candidateIndex:current.candidateIndex,beforeUrls:before,generatedUrls:expected,afterUrl}};
+    }
+    if(current.state===4)return {ok:false,reason:'bilibili AI cover generation failed',started,lastState};
+    await wait(1);
+  }
+  return {ok:false,reason:'bilibili AI cover generation timed out',started,lastState,before};
+}
+
 async function mutateBilibili(){
   const before=await inspectBilibili();
   if(!before.gates.video.ok)return {...before,blocker:typedBlocker('STATE_AMBIGUOUS','B站没有可修复的已上传视频')};
@@ -241,11 +274,17 @@ async function mutateBilibili(){
     if(!actions.tags.ok)mutationBlockers.push(typedBlocker('PLATFORM_REJECTED_METADATA',actions.tags.reason,{retryable:true,evidence:actions.tags}));
   }
   const receipts={};
-  if(bilibiliCustomCover&&!before.gates.cover.ok){
+  if(bilibiliCoverStrategy==='custom'&&!before.gates.cover.ok){
     actions.cover=await uploadBilibiliCoverV2();
     if(!actions.cover.ok)mutationBlockers.push(typedBlocker('PLATFORM_REJECTED_ASSET',actions.cover.reason,{retryable:true,evidence:actions.cover}));
     else{receipts.cover=actions.cover.receipt;expectedReceipts.cover=receipts.cover}
-  }else if(bilibiliCustomCover){
+  }else if(bilibiliCoverStrategy==='custom'){
+    actions.cover={ok:true,skipped:true,reason:'already_verified'};
+  }else if(bilibiliCoverStrategy==='platform-ai'&&!before.gates.cover.ok){
+    actions.cover=await ensureBilibiliPlatformAiCoverV2();
+    if(!actions.cover.ok)mutationBlockers.push(typedBlocker('ACTION_FAILED',actions.cover.reason,{retryable:true,evidence:actions.cover}));
+    else if(actions.cover.receipt){receipts.cover=actions.cover.receipt;expectedReceipts.cover=receipts.cover}
+  }else if(bilibiliCoverStrategy==='platform-ai'){
     actions.cover={ok:true,skipped:true,reason:'already_verified'};
   }
   actions.receiptCheckpoint=checkpointReceipts(receipts);

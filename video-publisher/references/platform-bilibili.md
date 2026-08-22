@@ -86,6 +86,14 @@ Read the accepted main cover from `.cover .cover-content .cover-img`. Persist it
 
 A matching checkpoint is only expected identity evidence. If a restored same-target editor does not expose the checkpoint URL on the live main cover, do not mark the cover ready. Re-upload the exact asset, record the new action receipt, and independently verify the main card even when the content-addressed CDN URL is unchanged.
 
+## Platform AI Cover
+
+When `bilibiliCoverStrategy` is `platform-ai`, the cover gate starts false unless the current job has a matching platform-AI receipt. The mutator activates the page lifecycle, invokes the scoped `.cover` component's native `handleGenerateAiCover`, waits for `aiCover.list`, and applies the first complete `pic43` + `pic` result through the component's `handleSelectAiCover`. Require the exact `i0.hdslb.com/bfs/archive/` URL in the live cover store/main card and save a receipt containing `source: "platform-ai"`, the native task id, candidate index, generated URLs, previous URLs, and accepted URL.
+
+This step must run before remote draft saving, while the upload page retains the local `File`. On a saved-draft editor the component can only poll `task_id=0`; return a typed fresh-upload requirement rather than substituting a non-AI template.
+
+The verifier must find that exact accepted URL. This makes a retry a no-op and prevents an arbitrary recommended frame or stale draft cover from being mistaken for the generated result. Existing packages without an explicit strategy retain `platform-default` behavior for backward compatibility.
+
 ## Required Gates
 
 ```text

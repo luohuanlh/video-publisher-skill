@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   coverAssetsForPlatform,
   readPackage,
+  validateBilibiliPackage,
   validateDouyinPackage,
   validateXiaohongshuPackage,
 } from "../lib/content-package.mjs";
@@ -74,6 +75,51 @@ test("Bilibili automatic-tag allowlist is empty unless the package supplies it",
     }));
     const pkg = readPackage(packagePath, { config: defaultConfig() });
     assert.deepEqual(pkg.bilibiliAllowedAutoTags, []);
+  });
+});
+
+test("Bilibili cover strategy distinguishes custom upload from platform AI", async () => {
+  await withTempDir(async root => {
+    const coverPath = path.join(root, "cover-4x3.png");
+    const customPackagePath = path.join(root, "custom.json");
+    const aiPackagePath = path.join(root, "ai.json");
+    await fs.promises.writeFile(coverPath, pngHeader(1440, 1080));
+    await fs.promises.writeFile(customPackagePath, JSON.stringify({
+      title: "Custom cover",
+      bilibiliDescription: "Description",
+      bilibiliTags: ["Cover"],
+      bilibiliCoverStrategy: "custom",
+      cover: { uploadCustomCover: true, horizontal4x3Path: coverPath },
+    }));
+    await fs.promises.writeFile(aiPackagePath, JSON.stringify({
+      title: "AI cover",
+      bilibiliDescription: "Description",
+      bilibiliTags: ["Cover"],
+      bilibiliCoverStrategy: "platform-ai",
+      cover: { uploadCustomCover: false },
+    }));
+
+    const custom = readPackage(customPackagePath, { config: defaultConfig() });
+    const ai = readPackage(aiPackagePath, { config: defaultConfig() });
+    assert.equal(custom.bilibiliCoverStrategy, "custom");
+    assert.equal(ai.bilibiliCoverStrategy, "platform-ai");
+    assert.deepEqual(validateBilibiliPackage(custom), []);
+    assert.deepEqual(validateBilibiliPackage(ai), []);
+  });
+});
+
+test("Bilibili rejects contradictory or unknown cover strategies", async () => {
+  await withTempDir(async root => {
+    const packagePath = path.join(root, "package.json");
+    await fs.promises.writeFile(packagePath, JSON.stringify({
+      title: "Invalid cover strategy",
+      bilibiliDescription: "Description",
+      bilibiliTags: ["Cover"],
+      bilibiliCoverStrategy: "custom",
+      cover: { uploadCustomCover: false },
+    }));
+    const pkg = readPackage(packagePath, { config: defaultConfig() });
+    assert.match(validateBilibiliPackage(pkg).join("\n"), /custom.*uploadCustomCover/i);
   });
 });
 

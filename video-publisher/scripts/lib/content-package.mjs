@@ -111,6 +111,10 @@ export function readPackage(packagePath, { config: suppliedConfig } = {}) {
     vertical3x4Path: String(parsed.cover?.vertical3x4Path || "").trim(),
     horizontal4x3Path: String(parsed.cover?.horizontal4x3Path || "").trim(),
   };
+  const bilibiliCoverStrategy = String(
+    parsed.bilibiliCoverStrategy
+      || (cover.uploadCustomCover ? "custom" : "platform-default"),
+  ).trim();
   const douyinTopicSource = Array.isArray(parsed.douyinTopics)
     ? parsed.douyinTopics
     : Array.isArray(parsed.topics)
@@ -136,6 +140,7 @@ export function readPackage(packagePath, { config: suppliedConfig } = {}) {
     bilibiliDescription,
     wechatDescription,
     cover,
+    bilibiliCoverStrategy,
     douyinTopics,
     bilibiliTags,
     bilibiliAllowedAutoTags,
@@ -198,6 +203,16 @@ export function validateDouyinPackage(pkg) {
 export function validateBilibiliPackage(pkg) {
   const errors = validateCommonPackage(pkg);
   errors.push(...validateCoverPackage(pkg, "bilibili"));
+  const coverStrategy = String(pkg.bilibiliCoverStrategy || "platform-default");
+  if (!["custom", "platform-ai", "platform-default"].includes(coverStrategy)) {
+    errors.push(`unknown bilibiliCoverStrategy: ${coverStrategy}`);
+  }
+  if (coverStrategy === "custom" && pkg.cover?.uploadCustomCover !== true) {
+    errors.push("bilibili custom cover strategy requires cover.uploadCustomCover=true");
+  }
+  if (pkg.cover?.uploadCustomCover === true && coverStrategy !== "custom") {
+    errors.push("bilibili custom cover upload requires bilibiliCoverStrategy=custom");
+  }
   if (pkg.title.length > 80) errors.push(`bilibili title is ${pkg.title.length}/80`);
   if (!pkg.bilibiliDescription) errors.push("bilibiliDescription is required");
   if (!pkg.bilibiliTags.length) errors.push("bilibiliTags are required");
