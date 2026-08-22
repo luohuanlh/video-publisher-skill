@@ -25,6 +25,7 @@ Xiaohongshu: vertical 3:4
 Douyin: vertical 3:4 and horizontal 4:3
 Bilibili: horizontal 4:3
 WeChat Channels: vertical 3:4 and horizontal 4:3
+Kuaishou: horizontal 4:3
 ```
 
 Run `scripts/check-package.mjs` for every selected platform before opening creator pages.
@@ -51,6 +52,7 @@ Xiaohongshu: 3:4 asset; accepted main preview commonly uses ros-preview.xhscdn.c
 Douyin: both main cover cards must have distinct accepted URLs.
 Bilibili: editor must close; accepted main `.cover-img` uses archive.biliimg.com or biliimg.com.
 WeChat Channels: both the personal-profile 3:4 and share-card 4:3 URLs must change, each editor must close, and both accepted URLs must survive an independent verify process. Ignore data-URL crop previews and phone-preview mirrors.
+Kuaishou: select `上传封面`, choose 4:3, and confirm. The main page may expose only a new blob URL, so persist the server snapshot's changed `coverKey` as the primary receipt and `coverMediaId` as supporting evidence. Wait for three stable `coverKey` reads because it may advance again after the dialog closes.
 ```
 
 Existing-cover upload operations remain in the single UI queue.

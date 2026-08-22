@@ -20,7 +20,7 @@ Warnings such as a missing source directory do not erase onboarding, but repair 
 
 Follow this order so users are never asked about platforms they do not use:
 
-1. Ask which supported creator platforms the user actually has: Xiaohongshu, Douyin, Bilibili, and WeChat Channels. Require at least one; do not preselect all four.
+1. Ask which supported creator platforms the user actually has: Xiaohongshu, Douyin, Bilibili, WeChat Channels, and Kuaishou. Require at least one; do not preselect all five.
 2. Ask which available platforms should run by default. Propose all available platforms, but allow any non-empty subset.
 3. Ask for the default local video directory.
 4. Ask for shared copy style and recurring tags.
@@ -71,7 +71,7 @@ Continue only after it exits successfully.
   },
   "locale": "zh-CN",
   "sourceDirectory": "/absolute/video/directory",
-  "availablePlatforms": ["xiaohongshu", "douyin", "bilibili", "wechat_channels"],
+  "availablePlatforms": ["xiaohongshu", "douyin", "bilibili", "wechat_channels", "kuaishou"],
   "defaultPlatforms": ["xiaohongshu", "douyin"],
   "contentProfile": {
     "copyStyle": "clear, conversational, specific, non-hype",

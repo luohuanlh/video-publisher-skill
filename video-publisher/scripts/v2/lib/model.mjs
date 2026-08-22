@@ -1,4 +1,4 @@
-export const PLATFORMS = ["xiaohongshu", "douyin", "bilibili", "wechat_channels"];
+export const PLATFORMS = ["xiaohongshu", "douyin", "bilibili", "wechat_channels", "kuaishou"];
 
 export const BLOCKER = Object.freeze({
   AUTH_REQUIRED: "AUTH_REQUIRED",
@@ -29,6 +29,10 @@ const REQUIRED_GATES = Object.freeze({
   ],
   wechat_channels: [
     "authenticated", "draftIdentity", "video", "description", "shortTitle", "original",
+    "cover", "noBlockingDialog", "finalButton", "safety",
+  ],
+  kuaishou: [
+    "authenticated", "draftIdentity", "video", "description", "tags", "settings",
     "cover", "noBlockingDialog", "finalButton", "safety",
   ],
 });

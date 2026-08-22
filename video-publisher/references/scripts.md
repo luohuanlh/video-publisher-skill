@@ -28,6 +28,7 @@ xiaohongshu
 douyin
 bilibili
 wechat_channels
+kuaishou
 ```
 
 Validation checks the local video path, title limits, required platform fields, package-supplied Douyin topics, and any requested cover paths and ratios. For MP4/M4V/MOV it reports duration from ISO BMFF metadata without `ffprobe`; Douyin content above the real-tested 900-second boundary, plus a maximum 0.1-second allowance for container rounding, fails with `DOUYIN_DURATION_LIMIT` before browser work. In a mixed-platform production run, the orchestrator records the invalid platform as `PLATFORM_REJECTED_ASSET` and continues every other platform that passed preflight.
@@ -38,12 +39,12 @@ Validation checks the local video path, title limits, required platform fields, 
 scripts/run-safe-platforms.sh \
   /absolute/path/to/package.json \
   task-suffix \
-  xiaohongshu douyin bilibili wechat_channels
+  xiaohongshu douyin bilibili wechat_channels kuaishou
 ```
 
 When onboarding has `declarations.originalityPolicy: all_videos_original`, the runner applies truthful original/self-made declarations without another flag. With the generic `ask_each_run` policy, add `--confirm-original-rights` only after the user confirms the current video; this one-run override is not persisted. Read-only `--inspect-only` never needs either signal.
 
-The platform list is optional; omit it to select all four. If the second positional argument is a platform key, the task suffix defaults to `manual`.
+The platform list is optional; omit it to select the configured default platform set. If the second positional argument is a platform key, the task suffix defaults to `manual`.
 
 Read-only inspection:
 

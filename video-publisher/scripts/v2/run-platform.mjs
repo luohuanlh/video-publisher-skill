@@ -9,6 +9,7 @@ import {
   validateDouyinPackage,
   validateWechatChannelsPackage,
   validateXiaohongshuPackage,
+  validateKuaishouPackage,
 } from "../lib/content-package.mjs";
 import { loadConfig } from "../lib/config.mjs";
 import { PLATFORMS, requiredGates } from "./lib/model.mjs";
@@ -21,12 +22,14 @@ const validators = {
   douyin: validateDouyinPackage,
   bilibili: validateBilibiliPackage,
   wechat_channels: validateWechatChannelsPackage,
+  kuaishou: validateKuaishouPackage,
 };
 const platformFiles = {
   xiaohongshu: "xiaohongshu.mjs",
   douyin: "douyin.mjs",
   bilibili: "bilibili.mjs",
   wechat_channels: "wechat-channels.mjs",
+  kuaishou: "kuaishou.mjs",
 };
 
 function usage() {

@@ -3,6 +3,8 @@ import path from "node:path";
 
 export const DOUYIN_MAX_DURATION_SECONDS = 15 * 60;
 export const DOUYIN_DURATION_CONTAINER_TOLERANCE_SECONDS = 0.1;
+export const KUAISHOU_MAX_DURATION_SECONDS = 60 * 60;
+export const KUAISHOU_MAX_SIZE_BYTES = 13_958_643_711;
 
 const ISO_BMFF_EXTENSIONS = new Set([".mp4", ".m4v", ".mov"]);
 
@@ -119,6 +121,22 @@ export function validateMediaForPlatform(pkg, platform, media = inspectMediaFile
       + `the real-tested content maximum is ${DOUYIN_MAX_DURATION_SECONDS}s (15:00), `
       + `with ${DOUYIN_DURATION_CONTAINER_TOLERANCE_SECONDS.toFixed(3)}s allowed for container rounding. `
       + "Edit or export a shorter source before browser upload.",
+    );
+  }
+  if (platform === "kuaishou"
+    && media.durationSeconds !== null
+    && media.durationSeconds > KUAISHOU_MAX_DURATION_SECONDS) {
+    errors.push(
+      `KUAISHOU_DURATION_LIMIT: video duration is ${media.durationSeconds.toFixed(3)}s; `
+      + `the platform maximum is ${KUAISHOU_MAX_DURATION_SECONDS}s (1:00:00).`,
+    );
+  }
+  if (platform === "kuaishou"
+    && media.sizeBytes !== null
+    && media.sizeBytes > KUAISHOU_MAX_SIZE_BYTES) {
+    errors.push(
+      `KUAISHOU_SIZE_LIMIT: video size is ${media.sizeBytes} bytes; `
+      + `the platform maximum is ${KUAISHOU_MAX_SIZE_BYTES} bytes (shown as 12GB).`,
     );
   }
   return errors;

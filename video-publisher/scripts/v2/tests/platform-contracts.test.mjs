@@ -120,3 +120,48 @@ test("Bilibili cover strategy uploads a supplied cover or idempotently applies p
   assert.match(mutation, /bilibiliCoverStrategy==='platform-ai'/);
   assert.match(mutation, /ensureBilibiliPlatformAiCoverV2\(\)/);
 });
+
+test("Kuaishou binds readiness to the remote snapshot and never invokes the submit endpoint", () => {
+  const source = fs.readFileSync(path.join(PLATFORM_DIR, "kuaishou.mjs"), "utf8");
+  assert.match(source, /snapshot\/info/);
+  assert.match(source, /snapshot\.fileName === kuaishouFileName/);
+  assert.match(source, /snapshot\.photoStatus === 1/);
+  assert.match(source, /snapshot\.fileId > 0/);
+  assert.match(source, /snapshot\.mediaId/);
+  assert.match(source, /resumeKuaishouDraftIfPresent/);
+  assert.match(source, /继续编辑/);
+  assert.match(source, /attempt < 180/, "upload completion must use a finite wait");
+  assert.match(source, /CAPTION|kuaishouCaption/);
+  assert.match(source, /所有人可见/);
+  assert.match(source, /立即发布/);
+  assert.doesNotMatch(source, /video\/pc\/submit/, "the adapter must not call Kuaishou's final submit API");
+});
+
+test("Kuaishou custom cover is verified by a stable remote cover identity", () => {
+  const source = fs.readFileSync(path.join(PLATFORM_DIR, "kuaishou.mjs"), "utf8");
+  const start = source.indexOf("async function uploadKuaishouCover");
+  const end = source.indexOf("async function mutateKuaishou", start);
+  assert.ok(start >= 0 && end > start);
+  const flow = source.slice(start, end);
+  assert.match(flow, /上传封面/);
+  assert.match(flow, /4:3/);
+  assert.match(flow, /snapshot\.coverKey !== beforeSnapshot\.coverKey/);
+  assert.match(flow, /afterCoverMediaId/);
+  assert.match(flow, /afterCoverKey/);
+  assert.match(flow, /stableReads < 3/, "the receipt must wait for the asynchronously changing cover key to stabilize");
+  assert.match(source, /receipt\.afterCoverKey === snapshot\.coverKey/);
+  assert.match(source, /repairDelayedKuaishouCoverReceipt/);
+  assert.match(source, /snapshot\.coverMediaId === receipt\.afterCoverMediaId/);
+  assert.match(source, /checkpointReceipts\(receipts\)/);
+});
+
+test("Kuaishou first-upload tutorial is completed through bounded real controls", () => {
+  const source = fs.readFileSync(path.join(PLATFORM_DIR, "kuaishou.mjs"), "utf8");
+  const start = source.indexOf("async function dismissKuaishouTour");
+  const end = source.indexOf("async function resumeKuaishouDraftIfPresent", start);
+  assert.ok(start >= 0 && end > start);
+  const flow = source.slice(start, end);
+  assert.match(flow, /attempt < 6/);
+  assert.match(flow, /下一步\|立刻体验\|完成\|知道了/);
+  assert.match(flow, /await click\(target\.selector/);
+});

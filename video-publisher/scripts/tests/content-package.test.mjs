@@ -9,12 +9,15 @@ import {
   validateBilibiliPackage,
   validateDouyinPackage,
   validateXiaohongshuPackage,
+  validateKuaishouPackage,
 } from "../lib/content-package.mjs";
 import { defaultConfig, normalizeConfig } from "../lib/config.mjs";
 import {
   DOUYIN_DURATION_CONTAINER_TOLERANCE_SECONDS,
   DOUYIN_MAX_DURATION_SECONDS,
   inspectMediaFile,
+  KUAISHOU_MAX_DURATION_SECONDS,
+  KUAISHOU_MAX_SIZE_BYTES,
   readIsoBmffDuration,
   validateMediaForPlatform,
 } from "../lib/media.mjs";
@@ -141,6 +144,50 @@ test("an existing cover asset needs only its file path and ratio", async () => {
     assert.deepEqual(coverAssetsForPlatform(pkg, "xiaohongshu"), [
       { slot: "portrait", ratio: "3:4", path: coverPath },
     ]);
+  });
+});
+
+test("Kuaishou composes one exact caption and maps a single 4:3 cover", async () => {
+  await withTempDir(async root => {
+    const coverPath = path.join(root, "kuaishou-cover-4x3.png");
+    const packagePath = path.join(root, "package.json");
+    await fs.promises.writeFile(coverPath, pngHeader(1440, 1080));
+    await fs.promises.writeFile(packagePath, JSON.stringify({
+      title: "Generic title",
+      kuaishouTitle: "快手标题",
+      kuaishouDescription: "快手正文",
+      kuaishouTopics: ["AI工具", "自动化测试"],
+      cover: { uploadCustomCover: true, horizontal4x3Path: coverPath },
+    }));
+    const pkg = readPackage(packagePath, { config: defaultConfig() });
+    assert.equal(pkg.kuaishouCaption, "快手标题\n快手正文\n#AI工具 #自动化测试");
+    assert.deepEqual(pkg.kuaishouTopics, ["AI工具", "自动化测试"]);
+    assert.deepEqual(coverAssetsForPlatform(pkg, "kuaishou"), [
+      { slot: "landscape", ratio: "4:3", path: coverPath },
+    ]);
+    assert.deepEqual(validateKuaishouPackage(pkg), []);
+  });
+});
+
+test("Kuaishou enforces the verified caption, topic, duration, and size limits", async () => {
+  await withTempDir(async root => {
+    const packagePath = path.join(root, "package.json");
+    await fs.promises.writeFile(packagePath, JSON.stringify({
+      title: "快手限制",
+      kuaishouDescription: "正文",
+      kuaishouTopics: ["一", "二", "三", "四", "五"],
+    }));
+    const pkg = readPackage(packagePath, { config: defaultConfig() });
+    assert.match(validateKuaishouPackage(pkg).join("\n"), /at most 4 topics/);
+    const media = {
+      exists: true,
+      path: "/tmp/example.mp4",
+      sizeBytes: KUAISHOU_MAX_SIZE_BYTES + 1,
+      durationSeconds: KUAISHOU_MAX_DURATION_SECONDS + 0.001,
+    };
+    const errors = validateMediaForPlatform({ videoPath: media.path }, "kuaishou", media);
+    assert.match(errors.join("\n"), /KUAISHOU_DURATION_LIMIT/);
+    assert.match(errors.join("\n"), /KUAISHOU_SIZE_LIMIT/);
   });
 });
 

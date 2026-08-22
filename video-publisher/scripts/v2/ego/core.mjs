@@ -4,12 +4,14 @@ const PLATFORM_URLS = {
   douyin: 'https://creator.douyin.com/creator-micro/content/upload',
   bilibili: 'https://member.bilibili.com/platform/upload/video/frame?spm_id_from=333.1007.top_bar.upload',
   wechat_channels: 'https://channels.weixin.qq.com/platform/post/create',
+  kuaishou: 'https://cp.kuaishou.com/article/publish/video',
 };
 const PLATFORM_HOSTS = {
   xiaohongshu: /creator\.xiaohongshu\.com/,
   douyin: /creator\.douyin\.com/,
   bilibili: /member\.bilibili\.com/,
   wechat_channels: /channels\.weixin\.qq\.com/,
+  kuaishou: /cp\.kuaishou\.com/,
 };
 const FINAL_TEXT = /^(发布|发布笔记|发表|立即投稿)$/;
 const FINAL_GUARD_KEY = '__VIDEO_PUBLISHER_FINAL_GUARD__';
@@ -89,15 +91,15 @@ async function selectPlatformTab() {
 async function armFinalPublishGuard() {
   return await js(String.raw`((key, finalSource, finalFlags) => {
     const existing = window[key]
-    if (existing?.armed === true && existing.version === 1) {
+    if (existing?.armed === true && existing.version === 2) {
       return { ok: true, armed: true, version: existing.version, armedAt: existing.armedAt, blockedAttempts: existing.blockedAttempts.length }
     }
     const finalText = new RegExp(finalSource, finalFlags)
     const compact = value => String(value || '').replace(/\s+/g, ' ').trim()
-    const state = { armed: true, version: 1, armedAt: new Date().toISOString(), blockedAttempts: [] }
+    const state = { armed: true, version: 2, armedAt: new Date().toISOString(), blockedAttempts: [] }
     const buttonLabel = element => {
       if (!(element instanceof Element)) return ''
-      const buttonish = element.matches('button, input[type="submit"], [role="button"], .d-button, .bcc-button')
+      const buttonish = element.matches('button, input[type="submit"], [role="button"], .d-button, .bcc-button, [class*="button"], [class*="btn"]')
       if (!buttonish) return ''
       return compact(element.value || element.getAttribute('aria-label') || element.innerText || element.textContent || '')
     }
@@ -119,7 +121,7 @@ async function armFinalPublishGuard() {
 async function inspectFinalPublishGuard() {
   return await js(String.raw`((key) => {
     const state = window[key]
-    return state?.armed === true && state.version === 1
+    return state?.armed === true && state.version === 2
       ? { armed: true, version: state.version, armedAt: state.armedAt, blockedAttempts: state.blockedAttempts.length, attempts: state.blockedAttempts.slice(-5) }
       : { armed: false, version: state?.version || null, blockedAttempts: state?.blockedAttempts?.length || 0, attempts: state?.blockedAttempts?.slice?.(-5) || [] }
   })(${JSON.stringify(FINAL_GUARD_KEY)})`);

@@ -45,7 +45,7 @@ test("completed onboarding writes a valid private per-user configuration", async
   const config = createOnboardedConfig({
     locale: "zh-CN",
     sourceDirectory: root,
-    availablePlatforms: ["xiaohongshu", "douyin", "bilibili"],
+    availablePlatforms: ["xiaohongshu", "douyin", "bilibili", "kuaishou"],
     defaultPlatforms: ["douyin", "bilibili"],
     contentProfile: { recurringTags: ["Tutorial"] },
     declarations: { originalityPolicy: "all_videos_original" },
@@ -57,7 +57,7 @@ test("completed onboarding writes a valid private per-user configuration", async
   writeConfig(config, configPath);
   const ready = configStatus(configPath);
   assert.equal(ready.onboardingRequired, false);
-  assert.deepEqual(ready.config.availablePlatforms, ["xiaohongshu", "douyin", "bilibili"]);
+  assert.deepEqual(ready.config.availablePlatforms, ["xiaohongshu", "douyin", "bilibili", "kuaishou"]);
   assert.deepEqual(ready.config.defaultPlatforms, ["douyin", "bilibili"]);
   assert.deepEqual(ready.config.platforms.douyin.defaultTopics, ["Tutorial"]);
   assert.equal(ready.config.declarations.originalityPolicy, "all_videos_original");
@@ -75,6 +75,7 @@ test("onboarding CLI persists repeated platform and topic options", async () => 
     "--available-platform", "xiaohongshu",
     "--available-platform", "douyin",
     "--available-platform", "bilibili",
+    "--available-platform", "kuaishou",
     "--platform", "douyin",
     "--platform", "bilibili",
     "--recurring-tag", "Tutorial",
@@ -85,7 +86,7 @@ test("onboarding CLI persists repeated platform and topic options", async () => 
   assert.equal(result.code, 0, `${result.stderr}\n${result.stdout}`);
   const output = JSON.parse(result.stdout);
   assert.equal(output.onboardingRequired, false);
-  assert.deepEqual(output.config.availablePlatforms, ["xiaohongshu", "douyin", "bilibili"]);
+  assert.deepEqual(output.config.availablePlatforms, ["xiaohongshu", "douyin", "bilibili", "kuaishou"]);
   assert.deepEqual(output.config.defaultPlatforms, ["douyin", "bilibili"]);
   assert.deepEqual(output.config.platforms.douyin.defaultTopics, ["Tutorial"]);
   assert.deepEqual(output.config.platforms.bilibili.allowedAutoTags, ["Platform tag"]);

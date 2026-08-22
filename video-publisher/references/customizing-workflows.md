@@ -9,7 +9,7 @@ Read `platform-common.md`, `ego-browser-workflow.md`, and the target platform re
 Translate the request into this five-part contract. Ask only for facts that cannot be discovered safely from the live page.
 
 ```text
-platform: Xiaohongshu | Douyin | Bilibili | WeChat Channels
+platform: Xiaohongshu | Douyin | Bilibili | WeChat Channels | Kuaishou
 timing: before or after which existing step/gate
 condition: when the custom action is needed
 target: visible label plus nearby section/dialog text

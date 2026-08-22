@@ -99,6 +99,8 @@ If `anyUploaded` is true and `targetUploaded` is false, the editor is foreign ev
 
 WeChat Channels does not expose the filename. Reuse an uploaded draft only when the description is empty or matches the package; a different non-empty description is foreign.
 
+Kuaishou's server `snapshot/info` exposes the exact `fileName`, `fileId`, caption, and `mediaId`. Use that server snapshot as the draft identity source. The upload landing page may show `还有上次未发布的视频`; resume only when the snapshot filename and empty-or-exact caption match the package.
+
 ## Central Ready Model
 
 Platform adapters return observations and receipts, never `ready`. `scripts/v2/lib/model.mjs` computes readiness from required gates.
@@ -140,6 +142,8 @@ For WeChat Channels, only the main `.vertical-cover-wrap img.vertical-img-size` 
 
 Douyin requires separate portrait and landscape receipts with distinct accepted card URLs.
 
+Kuaishou uses one 4:3 custom-cover receipt. The main card URL may be a task-local blob and can change after resume; verify the stable server `coverKey`, with `coverMediaId` as supporting evidence. Wait for the key to stabilize before checkpointing.
+
 If the page already contains two distinct Douyin custom covers but neither job state nor a matching checkpoint contains receipts, do not infer that the images are the requested assets and do not blindly re-upload them. Return a typed ambiguous-state blocker.
 
 ## Typed Blockers
@@ -169,6 +173,7 @@ Xiaohongshu: selected topic entities; no prose body by default.
 Douyin: exact package-supplied topics as real entities, with no residue or duplicates.
 Bilibili: exact requested tag chips; allow only relevant platform auto-tags declared by the adapter.
 WeChat Channels: plain hashtags inside the description; short title empty by default.
+Kuaishou: one exact caption containing title, description, and at most four plain hashtags.
 ```
 
 Never fake topic/entity HTML. Use the visible editor, real suggestion row, and a fresh entity check.

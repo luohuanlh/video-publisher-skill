@@ -4,7 +4,7 @@ import path from "node:path";
 
 export const CONFIG_SCHEMA_VERSION = 2;
 const LEGACY_CONFIG_SCHEMA_VERSION = 1;
-export const CONFIG_PLATFORMS = ["xiaohongshu", "douyin", "bilibili", "wechat_channels"];
+export const CONFIG_PLATFORMS = ["xiaohongshu", "douyin", "bilibili", "wechat_channels", "kuaishou"];
 export const ORIGINALITY_POLICIES = ["ask_each_run", "all_videos_original"];
 
 function cleanList(values = []) {

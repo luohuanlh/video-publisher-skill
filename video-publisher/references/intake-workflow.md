@@ -71,6 +71,7 @@ Xiaohongshu: title + topic entities only. No prose description by default.
 Douyin: title + short body if useful + package-supplied topic entities at the end.
 Bilibili: title + concise intro/description + tag chips.
 WeChat Channels: description field starts with title, then plain hashtags. Leave short title empty.
+Kuaishou: one caption starts with the title and body, then at most four plain hashtags.
 ```
 
 Default cover behavior comes from `cover.uploadExistingByDefault`, which should normally be `false`. Do not create cover artwork. Upload an existing cover only after obtaining its file path for the current run.
@@ -82,6 +83,7 @@ Xiaohongshu: 3:4 portrait
 WeChat Channels: both 3:4 portrait and 4:3 landscape
 Bilibili: 4:3 landscape
 Douyin: both 3:4 portrait and 4:3 landscape
+Kuaishou: 4:3 landscape
 ```
 
 ## Proposal Shape

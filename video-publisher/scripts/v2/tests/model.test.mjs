@@ -64,3 +64,12 @@ test("READY rejects any attempted final-publish interaction even when it was blo
   assert.equal(verdict.ready, false);
   assert.deepEqual(verdict.missing, ["safety"]);
 });
+
+test("Kuaishou READY requires remote draft identity, caption topics, settings, and cover", () => {
+  const verdict = evaluateObservation(observation("kuaishou"));
+  assert.equal(verdict.ready, true);
+  assert.deepEqual(verdict.required, [
+    "authenticated", "draftIdentity", "video", "description", "tags", "settings",
+    "cover", "noBlockingDialog", "finalButton", "safety",
+  ]);
+});

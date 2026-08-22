@@ -1,6 +1,6 @@
 ---
 name: video-publisher
-description: Prepare and automate video drafts for Xiaohongshu, Douyin, Bilibili, and WeChat Channels with Ego Lite. Use for first-run onboarding, per-user available/default platform selection, video intake, platform copy and tags, parallel upload scheduling, draft recovery, original declarations, optional upload of provided cover assets, custom publishing-workflow extensions, and verification before final publish.
+description: Prepare and automate video drafts for Xiaohongshu, Douyin, Bilibili, WeChat Channels, and Kuaishou with Ego Lite. Use for first-run onboarding, per-user available/default platform selection, video intake, platform copy and tags, parallel upload scheduling, draft recovery, original declarations, optional upload of provided cover assets, custom publishing-workflow extensions, and verification before final publish.
 ---
 
 # Video Publisher
@@ -15,7 +15,7 @@ At the start of every invocation, before inspecting a video or opening a browser
 node scripts/config.mjs status
 ```
 
-If `onboardingRequired` is `true`, stop the publishing flow and onboard the user. Ask first which supported creator platforms the user actually has; require at least one and never assume all four. Then ask which of those available platforms should run by default, proposing all available platforms as the default subset. Ask for Douyin topics only when Douyin is available and Bilibili automatic tags only when Bilibili is available. Collect the source directory, shared copy/tag preferences, and whether every video may truthfully be declared original; keep concurrency `4/4` and platform cover as proposed defaults unless the user changes them. Summarize the choices before writing. Save available accounts with repeatable `--available-platform` flags and defaults with repeatable `--platform` flags, run `validate`, and continue only when `onboardingRequired` is `false`.
+If `onboardingRequired` is `true`, stop the publishing flow and onboard the user. Ask first which supported creator platforms the user actually has; require at least one and never assume all five. Then ask which of those available platforms should run by default, proposing all available platforms as the default subset. Ask for Douyin topics only when Douyin is available and Bilibili automatic tags only when Bilibili is available. Collect the source directory, shared copy/tag preferences, and whether every video may truthfully be declared original; keep concurrency `4/4` and platform cover as proposed defaults unless the user changes them. Summarize the choices before writing. Save available accounts with repeatable `--available-platform` flags and defaults with repeatable `--platform` flags, run `validate`, and continue only when `onboardingRequired` is `false`.
 
 Configuration is per user at `$XDG_CONFIG_HOME/video-publisher/config.json`, or `$HOME/.config/video-publisher/config.json`. `VIDEO_PUBLISHER_CONFIG` overrides the path. Never put a user's configuration inside the shareable Skill folder.
 
@@ -142,6 +142,7 @@ Xiaohongshu: short title, real topic entities, no prose body by default, origina
 Douyin: title/body plus 1-5 package-supplied topic entities
 Bilibili: title, concise description, tag chips, self-made declarations
 WeChat Channels: description begins with title and plain hashtags; leave short title empty
+Kuaishou: one caption contains the platform title, description, and up to four plain hashtags
 ```
 
 This Skill does not create or edit cover artwork. When the user supplies existing cover files and explicitly enables `cover.uploadCustomCover: true`, validate the mapped file paths and ratios before upload:
@@ -151,6 +152,7 @@ Xiaohongshu: 3:4
 Douyin: 3:4 and 4:3
 Bilibili: 4:3
 WeChat Channels: 3:4 and 4:3
+Kuaishou: 4:3
 ```
 
 Bilibili also accepts an explicit `bilibiliCoverStrategy` package field:
@@ -163,7 +165,7 @@ platform-default: preserve the existing platform-selected frame without invoking
 
 Treat `platform-ai` as an explicit mechanical strategy, not as model-generated artwork. It must call Bilibili's native AI-cover component while the freshly uploaded local `File` is still available, persist a receipt, and become a no-op after fresh verification. A selected local cover always wins and requires `custom`; do not silently fall back to platform AI when a supplied asset is invalid. A saved-draft editor cannot start a new native AI-cover task because Bilibili no longer retains the local `File`; fail explicitly instead of substituting a template or pretending the task started.
 
-Run `scripts/check-package.mjs` for every selected platform before browser work. The validator reads MP4/M4V/MOV duration directly from ISO BMFF metadata without `ffprobe`. For Douyin, reject content longer than the real-tested 900-second boundary before Ego Lite starts; allow only 0.1 seconds of container-metadata rounding because a standard 15:00 stream copy reported 900.010 seconds and passed the real upload. Do not automatically trim or transcode the user's media. This duration rule is platform-specific and must not block the other selected platforms.
+Run `scripts/check-package.mjs` for every selected platform before browser work. The validator reads MP4/M4V/MOV duration directly from ISO BMFF metadata without `ffprobe`. For Douyin, reject content longer than the real-tested 900-second boundary before Ego Lite starts; allow only 0.1 seconds of container-metadata rounding because a standard 15:00 stream copy reported 900.010 seconds and passed the real upload. Kuaishou accepts at most 3600 seconds and 13,958,643,711 bytes (shown by the page as 12GB). Do not automatically trim or transcode the user's media. Platform-specific limits must not block other valid selected platforms.
 
 ## Default Flow
 
@@ -189,12 +191,13 @@ For one-platform adapter diagnosis, use `scripts/v2/run-platform.mjs` as documen
 
 ## Current Live-Test Boundary
 
-As of 2026-07-16:
+As of 2026-08-22:
 
 - Xiaohongshu passed title, exact topic entities, original declaration, 3:4 custom cover receipt, dialog and final-button verification.
 - Douyin passed title/body, exact requested topic entities, cross-post setting, distinct 3:4 and 4:3 custom-cover receipts, dialog and final-button verification.
 - Bilibili passed title, description, exact requested tag chips, self-made declarations, 4:3 custom-cover receipt, same-target restore, and real foreign-draft quarantine.
 - WeChat Channels passed full upload completion, exact description, empty short title, original declaration, distinct 3:4 personal-profile and 4:3 share-card custom-cover receipts, stale cover-editor recovery, independent verification, dialog and final-button checks. The upload and cover inputs both require CDP object-id injection inside Wujie open roots.
+- Kuaishou passed remote `snapshot/info` identity, exact combined caption, two plain hashtags, public/immediate settings, resumable unpublished-draft recovery, 4:3 custom-cover receipt, final-button and guard verification, and remote `fileId` readback.
 
 The production orchestrator then passed a real four-platform regression with upload concurrency `4`, UI concurrency `1`, persisted receipts, interruption recovery, and a final parallel verify in which all four platforms returned `READY`. No final publish control was clicked.
 
@@ -240,6 +243,8 @@ A twentieth Bilibili-specific regression started on the authenticated creator ho
 
 A twenty-first Bilibili regression exercised the explicit `platform-ai` cover strategy on a fresh 3-second H.264 upload. The adapter invoked Bilibili's native `.cover` component before draft saving, created AI task `25582733`, received eight complete `pic43` + `pic` candidates, and applied the first result through `handleSelectAiCover`. The live cover store exposed the exact `i0.hdslb.com/bfs/archive/` 4:3 URL and persisted it in a fingerprint/task-space-bound checkpoint. Three full reruns were pure inspect/verify no-ops. The non-publish saver then created remote `draftId=3782964`; reopening that saved draft with the persisted receipt independently verified the exact title and AI cover URL. The saved-draft editor also proved a boundary: without the original local `File`, Bilibili cannot create a new native AI task, so the adapter fails explicitly instead of substituting a non-AI template. Every final guard remained armed with zero attempts, and no final publish control was clicked.
 
+A twenty-second Kuaishou regression used a fresh 1.22 MB, 3-second MP4, two package topics, and a supplied 1200×900 cover. The first live run proved that the account-wide unpublished snapshot exposes stable `fileId`, exact filename, HTML-encoded caption, `mediaId`, cover state, and duration; cancel plus `继续编辑` restored the same server draft. It also exposed two cover receipt mistakes: `coverMediaId` may stay constant across a real upload, while `coverKey` may advance again after the modal closes. The repaired adapter uses `coverKey` as the primary identity, waits for three stable reads, and repairs a delayed key only when the accepted receipt's asset, ratio, and `coverMediaId` still match. A second cold start reached `READY` on its first production run, followed by three consecutive pure `inspect`/`verify` no-op reruns with `upload none`, `UI serial none`, guard version 2 armed, zero blocked attempts, and no final publish click. The companion DSH saver independently returned the same snapshot's remote `fileId` after verifying the page and server evidence.
+
 A passing platform-specific diagnostic still does not replace this system-level regression when scheduler, persistence, or shared-browser behavior changes.
 
 Real creator-page evidence is the acceptance gate for adapter changes. Unit tests validate orchestration and parsing, not live selectors.
@@ -256,5 +261,6 @@ Real creator-page evidence is the acceptance gate for adapter changes. Unit test
 - `references/platform-douyin.md`: Douyin adapter contract.
 - `references/platform-bilibili.md`: Bilibili adapter and draft quarantine contract.
 - `references/platform-wechat-channels.md`: Wujie lifecycle activation, upload truth, original declaration, cover flow, and retry recovery.
+- `references/platform-kuaishou.md`: remote snapshot identity, combined caption, resumable draft, settings, and 4:3 cover flow.
 
 Default source directory comes from configuration; `VIDEO_PUBLISHER_SOURCE_DIR` may override it for `find-video.mjs`.

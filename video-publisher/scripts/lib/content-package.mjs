@@ -81,6 +81,7 @@ export function coverAssetsForPlatform(pkg, platform) {
       ...(horizontalPath ? [{ slot: "landscape", ratio: "4:3", path: horizontalPath }] : []),
     ],
     bilibili: horizontalPath ? [{ slot: "landscape", ratio: "4:3", path: horizontalPath }] : [],
+    kuaishou: horizontalPath ? [{ slot: "landscape", ratio: "4:3", path: horizontalPath }] : [],
     douyin: [
       ...(verticalPath ? [{ slot: "portrait", ratio: "3:4", path: verticalPath }] : []),
       ...(horizontalPath ? [{ slot: "landscape", ratio: "4:3", path: horizontalPath }] : []),
@@ -101,11 +102,13 @@ export function readPackage(packagePath, { config: suppliedConfig } = {}) {
     douyin: String(parsed.douyinTitle || title).trim(),
     bilibili: String(parsed.bilibiliTitle || title).trim(),
     wechat_channels: String(parsed.wechatTitle || parsed.wechatChannelsTitle || title).trim(),
+    kuaishou: String(parsed.kuaishouTitle || title).trim(),
   };
   const description = normalizeDescription(parsed.description || "");
   const douyinDescription = normalizeDescription(parsed.douyinDescription || parsed.description || "");
   const bilibiliDescription = normalizeDescription(parsed.bilibiliDescription || parsed.description || "");
   const wechatDescription = normalizeDescription(parsed.wechatDescription || parsed.description || "");
+  const kuaishouDescription = normalizeDescription(parsed.kuaishouDescription || parsed.description || "");
   const cover = {
     uploadCustomCover: parsed.cover?.uploadCustomCover === true,
     vertical3x4Path: String(parsed.cover?.vertical3x4Path || "").trim(),
@@ -131,6 +134,12 @@ export function readPackage(packagePath, { config: suppliedConfig } = {}) {
   );
   const xhsTopics = uniqueCleanTags(parsed.xhsTopics || parsed.topics || parsed.tags || []);
   const wechatTags = uniqueCleanTags(parsed.wechatTags || parsed.topics || parsed.tags || []);
+  const kuaishouTopics = uniqueCleanTags(parsed.kuaishouTopics || parsed.topics || parsed.tags || []);
+  const kuaishouCaption = [
+    platformTitle.kuaishou,
+    kuaishouDescription,
+    kuaishouTopics.map(topic => `#${topic}`).join(" "),
+  ].filter(Boolean).join("\n");
   return {
     ...parsed,
     title,
@@ -139,13 +148,16 @@ export function readPackage(packagePath, { config: suppliedConfig } = {}) {
     douyinDescription,
     bilibiliDescription,
     wechatDescription,
+    kuaishouDescription,
+    kuaishouCaption,
     cover,
     bilibiliCoverStrategy,
     douyinTopics,
     bilibiliTags,
     bilibiliAllowedAutoTags,
     xhsTopics,
-    wechatTags
+    wechatTags,
+    kuaishouTopics,
   };
 }
 
@@ -153,7 +165,7 @@ export function validateCommonPackage(pkg) {
   const errors = [];
   if (!pkg.title) errors.push("title is required");
   if (hasLiteralEscapedNewline(pkg.title)) errors.push("title contains literal escaped newline");
-  for (const key of ["description", "douyinDescription", "bilibiliDescription", "wechatDescription"]) {
+  for (const key of ["description", "douyinDescription", "bilibiliDescription", "wechatDescription", "kuaishouDescription"]) {
     if (hasLiteralEscapedNewline(pkg[key])) errors.push(`${key} contains literal escaped newline; use real newlines`);
   }
   return errors;
@@ -234,6 +246,17 @@ export function validateWechatChannelsPackage(pkg) {
   errors.push(...validateCoverPackage(pkg, "wechat_channels"));
   if (!pkg.wechatDescription) errors.push("wechatDescription is required");
   if (!pkg.wechatTags.length) errors.push("wechatTags are required");
+  return errors;
+}
+
+export function validateKuaishouPackage(pkg) {
+  const errors = validateCommonPackage(pkg);
+  errors.push(...validateCoverPackage(pkg, "kuaishou"));
+  if (!pkg.platformTitle?.kuaishou) errors.push("kuaishou title is required");
+  if (!pkg.kuaishouDescription) errors.push("kuaishouDescription is required");
+  if (!pkg.kuaishouTopics.length) errors.push("kuaishouTopics are required");
+  if (pkg.kuaishouTopics.length > 4) errors.push("kuaishou supports at most 4 topics");
+  if (pkg.kuaishouCaption.length > 500) errors.push(`kuaishou caption is ${pkg.kuaishouCaption.length}/500`);
   return errors;
 }
 
