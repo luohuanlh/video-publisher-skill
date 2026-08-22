@@ -46,7 +46,7 @@ Verify the enabled toggle from a fresh inspection. A click attempt is insufficie
 
 Default to the platform cover unless the package explicitly enables an existing-cover upload. Use the user-provided `3:4` asset.
 
-The tested editor entry is the real preview control under `.default.row` or `.default.column`. Open it with a real browser click, then poll for a visible `上传封面` tab instead of assuming a fixed render delay; one clean reopen is allowed when the asynchronous dialog does not materialize. Upload through the image input, choose the crop ratio matching the asset when exposed, and confirm the editor.
+The tested editor entry is the real preview control under `.default.row` or `.default.column`. Open it with a real browser click. The legacy editor exposes a visible `上传封面` tab; the current editor exposes a visible `.upload-btn` labelled `上传图片` plus its real image input and may expose no crop-ratio chips. Poll for either verified shape instead of assuming a fixed render delay; one clean reopen is allowed when the asynchronous dialog does not materialize. Upload through the image input, choose the crop ratio matching the asset when exposed, and confirm through a trusted Ego pointer click on the exact enabled `确定` button. A framework-swallowed DOM `.click()` is not confirmation.
 
 Accept the cover only when the main editor exposes the uploaded preview URL, normally on `ros-preview.xhscdn.com`, and no cover dialog blocks the page. Store that URL in the receipt and require the verify phase to find it again.
 

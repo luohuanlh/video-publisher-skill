@@ -27,6 +27,20 @@ test("Xiaohongshu topics start through the native editor command", () => {
   assert.match(topicFlow, /attempt < 12/, "each native suggestion request must get a bounded high-load wait window");
 });
 
+test("Xiaohongshu cover confirmation uses a trusted browser click", () => {
+  const source = fs.readFileSync(path.join(PLATFORM_DIR, "xiaohongshu.mjs"), "utf8");
+  const start = source.indexOf("async function uploadXhsCover");
+  const end = source.indexOf("async function mutateXiaohongshu", start);
+  assert.ok(start >= 0 && end > start, "cover upload function must remain discoverable");
+  const flow = source.slice(start, end);
+  assert.match(flow, /\.upload-btn/, "the current cover editor's visible upload-image control must be recognized");
+  assert.match(flow, /mode:'direct'/, "the current editor must allow direct use of its real image input");
+  assert.match(flow, /skipped:true/, "the 3:4 chip is optional when the current editor does not expose crop ratios");
+  assert.match(flow, /button\.id='vp2-xhs-cover-confirm'/, "the exact enabled dialog button must be exposed");
+  assert.match(flow, /await click\(confirmed\.selector/, "cover confirmation must use Ego's trusted pointer click");
+  assert.doesNotMatch(flow, /button\.click\(\); return \{ok:true\}/, "a framework-swallowed DOM click must not be treated as confirmation");
+});
+
 test("Douyin preserves committed topic entities while retrying a failed tail query", () => {
   const source = fs.readFileSync(path.join(PLATFORM_DIR, "douyin.mjs"), "utf8");
   const cleanupStart = source.indexOf("async function removeDouyinTrailingTopicQuery");
