@@ -71,7 +71,8 @@ async function selectTaskSpace() {
 
 async function selectPlatformTab() {
   const tabs = await listTabs();
-  const match = tabs.find(tab => PLATFORM_HOSTS[platform].test(String(tab.url || '')));
+  const hostTabs = tabs.filter(tab => PLATFORM_HOSTS[platform].test(String(tab.url || '')));
+  const match = hostTabs.find(tab => /upload|publish|post|create/i.test(String(tab.url || ''))) || hostTabs[0];
   if (match) {
     await switchTab(match.targetId);
   } else {

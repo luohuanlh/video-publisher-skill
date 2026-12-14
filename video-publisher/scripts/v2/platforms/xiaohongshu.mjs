@@ -1,4 +1,5 @@
 const xhsTitle = pkg.platformTitle.xiaohongshu;
+const xhsDescription = String(pkg.xhsDescription || '').trim();
 const xhsTopics = pkg.xhsTopics;
 const xhsVideoName = videoPath.split('/').pop();
 const xhsCustomCover = pkg.cover?.uploadCustomCover === true;
@@ -61,10 +62,13 @@ async function inspectXiaohongshu() {
     const uploading = /封面上传中|视频上传中|取消上传|剩余时间|当前速度|处理中/.test(text)
     const failed = /上传失败|网络错误|重新上传失败/.test(text)
     const loginRequired = /扫码登录|请登录|登录后|安全验证|验证码/.test(text) && !/发布笔记|内容设置/.test(text)
-    return { text: text.slice(0, 2600), title, editorText, selected, topicCounts, plainResidue, duplicate, originalEnabled, activeDialogs, coverBg, filenameVisible, uploaded, uploading, failed, loginRequired }
+    return { text: text.slice(0, 2600), title, editorText, plainText, selected, topicCounts, plainResidue, duplicate, originalEnabled, activeDialogs, coverBg, filenameVisible, uploaded, uploading, failed, loginRequired }
   })(${JSON.stringify(xhsVideoName)}, ${JSON.stringify(xhsTitle)}, ${JSON.stringify(xhsTopics)})`);
   const buttons = await inspectFinalButtons(/^(发布|发布笔记)$/);
   const identityOk = !state.uploaded || state.filenameVisible || state.title === xhsTitle;
+  const expectedDescription = compactText(xhsDescription);
+  const actualDescription = compactText(state.plainText || '');
+  const descriptionOk = !expectedDescription || actualDescription === expectedDescription;
   const receipt = expectedReceipts.cover || null;
   const receiptMatches = Boolean(receipt
     && receipt.assetPath === xhsCoverPath
@@ -83,9 +87,9 @@ async function inspectXiaohongshu() {
         ? okGate({ filename: xhsVideoName, stable: true })
         : failedGate({ filename: xhsVideoName, uploaded: state.uploaded, uploading: state.uploading, failed: state.failed }),
       title: state.title === xhsTitle ? okGate({ expected: xhsTitle, actual: state.title }) : failedGate({ expected: xhsTitle, actual: state.title }),
-      tags: state.selected.length === xhsTopics.length && !state.plainResidue.length && !state.duplicate.length
-        ? okGate({ requested: xhsTopics, selected: state.selected, topicCounts: state.topicCounts })
-        : failedGate({ requested: xhsTopics, selected: state.selected, plainResidue: state.plainResidue, duplicate: state.duplicate, topicCounts: state.topicCounts }),
+      tags: state.selected.length === xhsTopics.length && !state.plainResidue.length && !state.duplicate.length && descriptionOk
+        ? okGate({ requested: xhsTopics, selected: state.selected, topicCounts: state.topicCounts, ...(expectedDescription ? { description: actualDescription } : {}) })
+        : failedGate({ requested: xhsTopics, selected: state.selected, plainResidue: state.plainResidue, duplicate: state.duplicate, topicCounts: state.topicCounts, ...(expectedDescription ? { expectedDescription, actualDescription } : {}) }),
       original: state.originalEnabled ? okGate({ enabled: true }) : failedGate({ enabled: false }),
       cover: coverOk
         ? okGate({ custom: xhsCustomCover, background: state.coverBg, receipt })
@@ -168,6 +172,27 @@ async function rebuildXhsTopics() {
       return { ok: String(editor.innerText || editor.textContent || '').replace(/[\s\u200b]/g, '') === '' }
     })()`);
     if (!cleared.ok) return {...cleared,attempts};
+    if (xhsDescription) {
+      const proseInserted = await js(String.raw`((value) => {
+        const compact = v => String(v || '').replace(/\s+/g, ' ').trim()
+        const editors = [...document.querySelectorAll('[contenteditable="true"], [contenteditable=""]')]
+        const editor = editors.find(el => el.querySelector('a') || /话题|creator-editor/i.test(String(el.className || ''))) || editors[0]
+        if (!editor) return { ok: false, reason: 'xiaohongshu prose editor missing' }
+        editor.focus()
+        const selection = window.getSelection(); const range = document.createRange()
+        range.selectNodeContents(editor); range.collapse(false); selection.removeAllRanges(); selection.addRange(range)
+        document.execCommand('insertText', false, value + '\n\n')
+        editor.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: value }))
+        const actual = compact(editor.innerText || editor.textContent || '')
+        return { ok: actual === compact(value), actual }
+      })(${JSON.stringify(xhsDescription)})`);
+      if (!proseInserted.ok) {
+        attempts.push({ rebuildAttempt, reason: 'xiaohongshu prose body did not persist', proseInserted });
+        if (rebuildAttempt < 3) await wait(2 * rebuildAttempt);
+        continue;
+      }
+      await wait(0.3);
+    }
     if(rebuildAttempt>1)await wait(1.5*rebuildAttempt);
     let failure=null;
     for (const tag of xhsTopics) {
@@ -269,9 +294,22 @@ async function uploadXhsCover() {
   const before = await js(String.raw`(() => { const el=document.querySelector('.cover-plugin-preview .default.row, .cover-plugin-preview .default.column'); return el ? getComputedStyle(el).backgroundImage : '' })()`);
   let tab = { ok: false, reason: 'xiaohongshu upload-cover tab did not become visible' };
   for (let attempt = 0; attempt < 2 && !tab.ok; attempt += 1) {
-    await removeExactStaleMask(/设置封面/);
+    await removeExactStaleMask(/设置封面|编辑封面/);
+    const trigger = await js(String.raw`(() => {
+      const visible = el => { const r=el.getBoundingClientRect(), s=getComputedStyle(el); return r.width>8 && r.height>8 && s.display!=='none' && s.visibility!=='hidden' }
+      const entry = [...document.querySelectorAll('.cover-edit-entry')].find(visible)
+        || [...document.querySelectorAll('.cover-plugin-preview .default.row, .cover-plugin-preview .default.column')].find(visible)
+      if (!entry) return { ok: false, reason: 'xiaohongshu cover edit entry missing' }
+      entry.id = 'vp2-xhs-cover-entry'
+      entry.scrollIntoView({ block: 'center', inline: 'center' })
+      return { ok: true, selector: '#vp2-xhs-cover-entry', className: String(entry.className || '') }
+    })()`);
+    if (!trigger.ok) {
+      tab = trigger;
+      continue;
+    }
     try {
-      await click('.cover-plugin-preview .default.row, .cover-plugin-preview .default.column', { label: 'open xhs cover editor' });
+      await click(trigger.selector, { label: 'open xhs cover editor' });
     } catch (error) {
       tab = { ok: false, reason: `xiaohongshu cover preview click failed: ${String(error?.message || error)}` };
       continue;
@@ -279,13 +317,17 @@ async function uploadXhsCover() {
     for (let index = 0; index < 20; index += 1) {
       const exposed = await js(String.raw`(() => {
         const compact=value=>String(value||'').replace(/\s+/g,' ').trim()
+        const visible=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>10&&r.height>10&&s.display!=='none'&&s.visibility!=='hidden'}
         const item=[...document.querySelectorAll('.d-tabs-header')]
-          .find(el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return compact(el.innerText||el.textContent||'')==='上传封面'&&r.width>10&&r.height>10&&s.display!=='none'&&s.visibility!=='hidden'})
+          .find(el=>compact(el.innerText||el.textContent||'')==='上传封面'&&visible(el))
         if(item){item.id='vp2-xhs-upload-cover-tab';item.scrollIntoView({block:'center',inline:'center'});return {ok:true,mode:'tab',selector:'#vp2-xhs-upload-cover-tab'}}
-        const modal=[...document.querySelectorAll('.d-modal')].find(el=>/设置封面/.test(compact(el.innerText||el.textContent||'')))
-        const uploadButton=[...(modal?.querySelectorAll('.upload-btn,button,div')||[])].find(el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return compact(el.innerText||el.textContent||'')==='上传图片'&&r.width>10&&r.height>10&&s.display!=='none'&&s.visibility!=='hidden'})
-        const input=[...(modal?.querySelectorAll('input[type=file]')||[])].find(el=>/image|png|jpe?g/i.test(el.accept||''))
-        return uploadButton&&input?{ok:true,mode:'direct'}:{ok:false}
+        const modal=[...document.querySelectorAll('.d-modal,[role="dialog"],[class*="modal"]')].find(el=>visible(el)&&/设置封面|编辑封面|封面/.test(compact(el.innerText||el.textContent||'')))
+        const uploadButton=[...(modal?.querySelectorAll('.upload-btn,button,div')||[])].find(el=>compact(el.innerText||el.textContent||'')==='上传图片'&&visible(el))
+        const modalInput=[...(modal?.querySelectorAll('input[type=file]')||[])].find(el=>/image|png|jpe?g/i.test(el.accept||''))
+        if(uploadButton&&modalInput)return {ok:true,mode:'direct'}
+        const pageImageInput=[...document.querySelectorAll('input[type=file]')].find(el=>/image|png|jpe?g/i.test(el.accept||''))
+        const confirmBtn=[...document.querySelectorAll('button,[role="button"]')].find(el=>visible(el)&&/^(确定|完成)$/.test(compact(el.innerText||el.textContent||'')))
+        return pageImageInput&&(modal||confirmBtn)?{ok:true,mode:'direct'}:{ok:false}
       })()`);
       if (exposed.ok) {
         if (exposed.mode === 'tab') {
@@ -305,7 +347,7 @@ async function uploadXhsCover() {
   if (!tab.ok) return tab;
   await wait(1);
   const exposed = await js(String.raw`(() => {
-    const modal=[...document.querySelectorAll('.d-modal')].find(el=>/设置封面/.test(el.innerText||el.textContent||''))
+    const modal=[...document.querySelectorAll('.d-modal,[role="dialog"],[class*="modal"]')].find(el=>/设置封面|编辑封面|封面/.test(el.innerText||el.textContent||''))
     const input=[...(modal?.querySelectorAll('input[type=file]')||[])].find(el=>/image|png|jpe?g/i.test(el.accept||''))
       || [...document.querySelectorAll('input[type=file]')].find(el=>/image|png|jpe?g/i.test(el.accept||''))
     if(!input)return {ok:false,reason:'xiaohongshu cover input missing'}
@@ -323,19 +365,32 @@ async function uploadXhsCover() {
   })()`);
   if (!ratio.ok) return ratio;
   await wait(1);
-  const confirmed = await js(String.raw`(() => {
-    const modal=[...document.querySelectorAll('.d-modal')].find(el=>/设置封面/.test(el.innerText||el.textContent||''))
-    const button=[...(modal?.querySelectorAll('button')||[])].find(el=>String(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim()==='确定'&&!el.disabled)
-    if(!button)return {ok:false,reason:'xiaohongshu cover confirm missing or disabled'}
-    button.id='vp2-xhs-cover-confirm';button.scrollIntoView({block:'center',inline:'center'});return {ok:true,selector:'#vp2-xhs-cover-confirm'}
-  })()`);
-  if (!confirmed.ok) return confirmed;
-  try {
-    await click(confirmed.selector, { label: 'confirm xhs cover' });
-  } catch (error) {
-    return { ok: false, reason: `xiaohongshu cover confirm click failed: ${String(error?.message || error)}` };
+  let confirmedAny = false;
+  for (let step = 0; step < 2; step += 1) {
+    const confirmed = await js(String.raw`(() => {
+      const compact=value=>String(value||'').replace(/\s+/g,' ').trim()
+      const visible=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>10&&r.height>10&&s.display!=='none'&&s.visibility!=='hidden'}
+      const modals=[...document.querySelectorAll('.d-modal,[role="dialog"],[class*="modal"]')].filter(visible)
+      const modal=modals.find(el=>/设置封面|编辑封面|封面/.test(compact(el.innerText||el.textContent||'')))||modals.at(-1)
+      const scope=modal||document
+      const button=[...scope.querySelectorAll('button,[role="button"]')]
+        .filter(el=>visible(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&/^(确定|完成)$/.test(compact(el.innerText||el.textContent||'')))
+        .pop()
+      if(!button)return {ok:false,hasModal:Boolean(modal),reason:'xiaohongshu cover confirm missing or disabled'}
+      button.id='vp2-xhs-cover-confirm';button.scrollIntoView({block:'center',inline:'center'});return {ok:true,selector:'#vp2-xhs-cover-confirm',text:compact(button.innerText||button.textContent||'')}
+    })()`);
+    if (!confirmed.ok) {
+      if (confirmedAny && !confirmed.hasModal) break;
+      return confirmed;
+    }
+    try {
+      await click(confirmed.selector, { label: 'confirm xhs cover' });
+      confirmedAny = true;
+    } catch (error) {
+      return { ok: false, reason: `xiaohongshu cover confirm click failed: ${String(error?.message || error)}` };
+    }
+    await wait(1.5);
   }
-  await wait(1);
   let after = '';
   for (let index = 0; index < 60; index += 1) {
     const current = await js(String.raw`(() => { const el=document.querySelector('.cover-plugin-preview .default.row, .cover-plugin-preview .default.column'); const text=document.body.innerText||''; return {bg:el?getComputedStyle(el).backgroundImage:'',uploading:/封面上传中|正在上传|处理中/.test(text)} })()`);
@@ -343,7 +398,7 @@ async function uploadXhsCover() {
     if (after && after !== before && !current.uploading) break;
     await wait(2);
   }
-  await removeExactStaleMask(/设置封面/);
+  await removeExactStaleMask(/设置封面|编辑封面/);
   if (!after || after === before) return { ok: false, reason: 'xiaohongshu cover preview did not change', before, after };
   const url = (after.match(/url\(["']?([^"')]+)/) || [])[1] || after;
   return { ok: true, receipt: { assetPath: xhsCoverPath, ratio: '3:4', beforeUrl: before, afterUrl: url } };

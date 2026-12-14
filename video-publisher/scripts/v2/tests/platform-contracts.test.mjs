@@ -179,3 +179,71 @@ test("Kuaishou first-upload tutorial is completed through bounded real controls"
   assert.match(flow, /下一步\|立刻体验\|完成\|知道了/);
   assert.match(flow, /await click\(target\.selector/);
 });
+
+test("Douyin upload performs one bounded route recovery from non-upload creator pages and re-arms the guard", () => {
+  const source = fs.readFileSync(path.join(PLATFORM_DIR, "douyin.mjs"), "utf8");
+  const start = source.indexOf("async function waitForDouyinUploadEntry");
+  const end = source.indexOf("async function uploadDouyin", start);
+  assert.ok(start >= 0 && end > start, "Douyin upload-entry recovery must remain discoverable");
+  const recovery = source.slice(start, end);
+  assert.match(recovery, /attempt<=16/, "Douyin entry discovery needs a finite wait bound");
+  assert.match(recovery, /navigationAttempts===0/, "only one bounded route recovery may be attempted");
+  assert.match(recovery, /videoEvidence\.onEditorRoute!==true/, "route recovery must not navigate away from an active video editor");
+  assert.match(recovery, /gotoAndWait\(PLATFORM_URLS\.douyin/, "route recovery must navigate to the maintained upload URL");
+  assert.match(recovery, /const guard=await armFinalPublishGuard\(\)/, "route recovery must re-arm the final-publish guard");
+  assert.match(recovery, /抖音定向恢复后无法重新挂载最终发布保护/, "a missing post-navigation guard must fail closed");
+  assert.match(recovery, /exposeDouyinVideoInput/, "upload must use the platform's real file input");
+  assert.doesNotMatch(recovery, /createElement\(['"]input['"]\)/, "Douyin adapter must never create a fake upload input");
+
+  const coverStart = source.indexOf("async function uploadDouyinCoverSlot");
+  const coverEnd = source.indexOf("async function repairDelayedDouyinCoverReceipt", coverStart);
+  assert.ok(coverStart >= 0 && coverEnd > coverStart);
+  const coverFlow = source.slice(coverStart, coverEnd);
+  assert.match(coverFlow, /openedAfterClick/, "cover trigger must verify the cover dialog opened and support DOM fallback");
+  assert.match(coverFlow, /==='上传封面'/, "cover dialog must activate the upload-cover tab when present");
+});
+
+test("Bilibili custom cover handles empty-slot entry and dual-ratio 16:9 sync confirmation", () => {
+  const source = fs.readFileSync(path.join(PLATFORM_DIR, "bilibili.mjs"), "utf8");
+  const start = source.indexOf("async function uploadBilibiliCoverV2");
+  const end = source.indexOf("async function ensureBilibiliPlatformAiCoverV2", start);
+  assert.ok(start >= 0 && end > start);
+  const flow = source.slice(start, end);
+  assert.match(flow, /添加封面\|更改封面\|更换封面\|封面设置\|上传封面/, "empty cover slots use 添加封面");
+  assert.match(flow, /\.cover-empty-pill,\.cover-empty/, "fallback must cover the empty cover slot container");
+  assert.match(flow, /scrollIntoView\(\{block:'center',inline:'center'\}\)/, "cover entry must scroll clear of the fixed top bar");
+  assert.match(flow, /==='确认同步'/, "dual-ratio sync prompt must be confirmed when shown");
+  assert.match(flow, /syncConfirmedCount/, "sync confirmation must be recorded in telemetry");
+  assert.match(flow, /hdslb\\\.com\\\/bfs\\\/archive/, "CDN receipt check must accept hdslb archive URLs");
+});
+
+test("Xiaohongshu supports optional explicit prose body and new 编辑封面 / 完成 cover flow", () => {
+  const source = fs.readFileSync(path.join(PLATFORM_DIR, "xiaohongshu.mjs"), "utf8");
+  assert.match(source, /const xhsDescription = String\(pkg\.xhsDescription \|\| ''\)\.trim\(\)/);
+  assert.match(source, /if \(xhsDescription\)/, "explicit prose body must be inserted before topic entities");
+  assert.match(source, /descriptionOk/, "explicit prose body must be verified in inspect");
+
+  const coverStart = source.indexOf("async function uploadXhsCover");
+  const coverEnd = source.indexOf("async function mutateXiaohongshu", coverStart);
+  assert.ok(coverStart >= 0 && coverEnd > coverStart);
+  const coverFlow = source.slice(coverStart, coverEnd);
+  assert.match(coverFlow, /\.cover-edit-entry/, "the current 编辑封面 trigger must be preferred");
+  assert.match(coverFlow, /\^\(确定\|完成\)\$/, "cover confirmation must support both 确定 and 完成");
+});
+
+test("WeChat Channels treats an absent original checkbox on uploaded short videos as unavailable instead of blocking covers", () => {
+  const source = fs.readFileSync(path.join(PLATFORM_DIR, "wechat-channels.mjs"), "utf8");
+  assert.match(source, /originalUnavailable=Boolean\(uploaded&&!originalInput&&!\/声明原创\/\.test\(text\)\)/);
+  assert.match(source, /unavailableOnPage:true/);
+  assert.match(source, /if\(!result\.ok\|\|result\.skipped\)return result/);
+  assert.match(source, /if\(!before\.gates\.original\.ok\)\{actions\.original=await ensureWechatOriginal\(\)/);
+});
+
+test("Ego platform tab selector prefers active upload or publish routes over generic home tabs", () => {
+  const source = fs.readFileSync(path.join(DIR, "..", "ego", "core.mjs"), "utf8");
+  const start = source.indexOf("async function selectPlatformTab");
+  const end = source.indexOf("async function armFinalPublishGuard", start);
+  assert.ok(start >= 0 && end > start);
+  const flow = source.slice(start, end);
+  assert.match(flow, /upload\|publish\|post\|create/);
+});

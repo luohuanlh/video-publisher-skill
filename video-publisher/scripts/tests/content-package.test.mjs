@@ -232,3 +232,27 @@ test("Douyin preflight accepts 15:00 container rounding and rejects longer media
     assert.deepEqual(validateMediaForPlatform({ videoPath: rejectedPath }, "xiaohongshu"), []);
   });
 });
+
+test("Xiaohongshu description stays empty by default unless xhsDescription is explicitly provided", async () => {
+  await withTempDir(async root => {
+    const defaultPkgPath = path.join(root, "default.json");
+    const explicitPkgPath = path.join(root, "explicit.json");
+    await fs.promises.writeFile(defaultPkgPath, JSON.stringify({
+      title: "小红书短标题",
+      description: "通用描述",
+      xhsTopics: ["大理"],
+    }));
+    await fs.promises.writeFile(explicitPkgPath, JSON.stringify({
+      title: "小红书短标题",
+      description: "通用描述",
+      xhsDescription: "小红书专属正文\n第二段",
+      xhsTopics: ["大理"],
+    }));
+    const defaultPkg = readPackage(defaultPkgPath, { config: defaultConfig() });
+    const explicitPkg = readPackage(explicitPkgPath, { config: defaultConfig() });
+    assert.equal(defaultPkg.xhsDescription, "");
+    assert.equal(explicitPkg.xhsDescription, "小红书专属正文\n第二段");
+    assert.deepEqual(validateXiaohongshuPackage(defaultPkg), []);
+    assert.deepEqual(validateXiaohongshuPackage(explicitPkg), []);
+  });
+});

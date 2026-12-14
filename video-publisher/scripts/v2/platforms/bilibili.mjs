@@ -189,7 +189,7 @@ async function rebuildBilibiliTagsV2(){
 async function uploadBilibiliCoverV2(){
   if(!bilibiliCustomCover)return {ok:true,skipped:true};
   const before=(await inspectBilibili()).gates.cover.evidence?.urls||[];
-  const opened=await js(String.raw`(() => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const active=[...document.querySelectorAll('.bcc-dialog,.bcc-modal,[role="dialog"]')].find(el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>20&&r.height>20&&s.display!=='none'&&s.visibility!=='hidden'&&/封面/.test(c(el.innerText||el.textContent||''))});if(active)return {ok:true,alreadyOpen:true};const target=[...document.querySelectorAll('button,[role="button"],div,span')].filter(el=>/^(更换封面|封面设置|上传封面)$/.test(c(el.innerText||el.textContent||''))&&el.getBoundingClientRect().width>8).sort((a,b)=>a.getBoundingClientRect().width*a.getBoundingClientRect().height-b.getBoundingClientRect().width*b.getBoundingClientRect().height)[0];if(!target)return {ok:false,reason:'bilibili cover entry missing'};target.click();return {ok:true}})()`);
+  const opened=await js(String.raw`(() => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const visible=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>8&&r.height>8&&s.display!=='none'&&s.visibility!=='hidden'};const active=[...document.querySelectorAll('.bcc-dialog,.bcc-modal,[role="dialog"]')].find(el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>20&&r.height>20&&s.display!=='none'&&s.visibility!=='hidden'&&/封面/.test(c(el.innerText||el.textContent||''))});if(active)return {ok:true,alreadyOpen:true};const target=[...document.querySelectorAll('button,[role="button"],div,span')].filter(el=>/^(添加封面|更改封面|更换封面|封面设置|上传封面)$/.test(c(el.innerText||el.textContent||''))&&visible(el)).sort((a,b)=>a.getBoundingClientRect().width*a.getBoundingClientRect().height-b.getBoundingClientRect().width*b.getBoundingClientRect().height)[0]||[...document.querySelectorAll('.cover-empty-pill,.cover-empty,.cover-module-main .cover-slot')].find(visible);if(!target)return {ok:false,reason:'bilibili cover entry missing'};target.scrollIntoView({block:'center',inline:'center'});target.click();return {ok:true,text:c(target.innerText||target.textContent||''),className:String(target.className||'')}})()`);
   if(!opened.ok)return opened;
   await wait(2);
   const exposed=await js(String.raw`(() => {const input=[...document.querySelectorAll('.bcc-upload-wrapper input[type=file],input[type=file]')].find(el=>/image|png|jpe?g/i.test(el.accept||''));if(!input)return {ok:false,reason:'bilibili cover image input missing'};input.id='vp2-bili-cover';return {ok:true,selector:'#vp2-bili-cover'}})()`);
@@ -211,21 +211,31 @@ async function uploadBilibiliCoverV2(){
   }
   let after=[];
   let dialogClosed=false;
+  let syncConfirmedCount=0;
+  const isAcceptedCoverUrl=url=>/archive\.biliimg|biliimg/.test(url)||/https:\/\/i\d+\.hdslb\.com\/bfs\/archive\//.test(url);
   for(let poll=0;poll<60;poll+=1){
     await wait(.5);
+    const syncConfirmed=await js(String.raw`(() => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const visible=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>10&&r.height>10&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0};const button=[...document.querySelectorAll('button,[role="button"],div,span')].find(el=>visible(el)&&c(el.innerText||el.textContent||'')==='确认同步'&&!el.disabled&&el.getAttribute('aria-disabled')!=='true');if(!button)return {clicked:false};button.click();return {clicked:true}})()`);
+    if(syncConfirmed?.clicked){
+      syncConfirmedCount+=1;
+      await wait(1);
+      const reconfirm=await js(String.raw`(() => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const visible=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>10&&r.height>10&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0};const dialog=[...document.querySelectorAll('.bcc-dialog,.bcc-modal,[role="dialog"]')].find(el=>visible(el)&&/封面制作/.test(c(el.innerText||el.textContent||'')));const button=[...(dialog?.querySelectorAll('.button.submit,button,[role="button"]')||[])].find(el=>visible(el)&&c(el.innerText||el.textContent||'')==='完成'&&!el.disabled&&el.getAttribute('aria-disabled')!=='true');if(!button)return {ok:false};button.click();return {ok:true}})()`);
+      if(reconfirm?.ok)frameworkFallbackUsed=true;
+      continue;
+    }
     const state=await inspectBilibili();
     after=state.gates.cover.evidence?.urls||[];
     dialogClosed=state.gates.noBlockingDialog.ok;
-    if(dialogClosed&&after.some(url=>/archive\.biliimg|biliimg/.test(url)))break;
+    if(dialogClosed&&after.some(isAcceptedCoverUrl))break;
     if(poll===10&&!dialogClosed){
       const fallback=await js(String.raw`(() => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const dialog=[...document.querySelectorAll('.bcc-dialog,.bcc-modal,[role="dialog"]')].find(el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>20&&r.height>20&&s.display!=='none'&&s.visibility!=='hidden'&&/封面制作/.test(c(el.innerText||el.textContent||''))});const button=[...(dialog?.querySelectorAll('.button.submit')||[])].find(el=>c(el.innerText||el.textContent||'')==='完成'&&!el.disabled&&el.getAttribute('aria-disabled')!=='true');if(!button)return{ok:false};button.click();return{ok:true}})()`);
       frameworkFallbackUsed=fallback.ok===true;
     }
   }
-  const afterUrl=after.find(url=>!before.includes(url))||after.find(url=>/archive\.biliimg|biliimg/.test(url))||after[0];
-  if(!dialogClosed)return {ok:false,reason:'bilibili cover editor did not close after confirmation',before,after,frameworkFallbackUsed};
-  if(!afterUrl)return {ok:false,reason:'bilibili main cover did not expose CDN receipt',before,after};
-  return {ok:true,frameworkFallbackUsed,primaryClickError,receipt:{assetPath:bilibiliCoverPath,ratio:'4:3',beforeUrls:before,afterUrl}};
+  const afterUrl=after.find(url=>!before.includes(url)&&isAcceptedCoverUrl(url))||after.find(isAcceptedCoverUrl)||after.find(url=>!before.includes(url))||after[0];
+  if(!dialogClosed)return {ok:false,reason:'bilibili cover editor did not close after confirmation',before,after,frameworkFallbackUsed,syncConfirmedCount};
+  if(!afterUrl)return {ok:false,reason:'bilibili main cover did not expose CDN receipt',before,after,syncConfirmedCount};
+  return {ok:true,frameworkFallbackUsed,syncConfirmedCount,primaryClickError,receipt:{assetPath:bilibiliCoverPath,ratio:'4:3',beforeUrls:before,afterUrl}};
 }
 
 async function ensureBilibiliPlatformAiCoverV2(){

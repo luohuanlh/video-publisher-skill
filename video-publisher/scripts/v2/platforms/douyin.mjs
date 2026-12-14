@@ -69,7 +69,7 @@ async function inspectDouyin() {
     const dialogs=[...document.querySelectorAll('[role="dialog"],.semi-modal,[class*="modal-mask"],[class*="dialog-mask"]')]
       .map(el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return {text:compact(el.innerText||el.textContent||'').slice(0,500),cls:String(el.className||''),w:r.width,h:r.height,display:s.display,visibility:s.visibility,opacity:s.opacity}})
       .filter(item=>item.w>20&&item.h>20&&item.display!=='none'&&item.visibility!=='hidden'&&!/animate-hide|leave-active/.test(item.cls))
-    return {text:text.slice(0,2800),title,editorText,prose,selected,plainResidue,duplicates,tokenCounts,uploadSucceeded,uploading,uploadFailed,loginRequired,resumeDialog,identityMatches,identityEmpty,knownMisroutedInput,syncOn,syncFound:Boolean(sync),noSyncChecked,simultaneousChecked,coverUrls,dialogs}
+    return {url:location.href,onUploadRoute:/\/content\/upload/.test(location.pathname),onEditorRoute:/\/content\/post\/video/.test(location.pathname),text:text.slice(0,2800),title,editorText,prose,selected,plainResidue,duplicates,tokenCounts,uploadSucceeded,uploading,uploadFailed,loginRequired,resumeDialog,identityMatches,identityEmpty,knownMisroutedInput,syncOn,syncFound:Boolean(sync),noSyncChecked,simultaneousChecked,coverUrls,dialogs}
   })(${JSON.stringify(douyinTitle)}, ${JSON.stringify(douyinDescription)}, ${JSON.stringify(douyinTopics)})`);
   const buttons = await inspectFinalButtons(/^发布$/);
   const finalButton = buttons.find(button=>button.buttonish) || buttons[0] || null;
@@ -82,9 +82,9 @@ async function inspectDouyin() {
   const defaultCoverOk = !douyinCustomCover && ['portrait','landscape'].some(slot=>(state.coverUrls[slot]||[]).length>0 || /选择封面|设置封面/.test(state.text));
   return {
     gates: {
-      authenticated: state.loginRequired ? failedGate({loginRequired:true}) : okGate({url:PLATFORM_URLS.douyin}),
+      authenticated: state.loginRequired ? failedGate({loginRequired:true,url:state.url||PLATFORM_URLS.douyin}) : okGate({url:state.url||PLATFORM_URLS.douyin}),
       draftIdentity: state.identityMatches ? okGate({empty:state.identityEmpty,title:state.title,recovery:state.knownMisroutedInput?'known_title_body_input_misroute':null}) : failedGate({foreign:true,title:state.title,editorText:state.editorText}),
-      video: state.uploadSucceeded && !state.uploading && !state.uploadFailed ? okGate({stable:true}) : failedGate({uploaded:state.uploadSucceeded,uploading:state.uploading,failed:state.uploadFailed,resumeDialog:state.resumeDialog}),
+      video: state.uploadSucceeded && !state.uploading && !state.uploadFailed ? okGate({stable:true}) : failedGate({uploaded:state.uploadSucceeded,uploading:state.uploading,failed:state.uploadFailed,resumeDialog:state.resumeDialog,onUploadRoute:state.onUploadRoute,onEditorRoute:state.onEditorRoute,url:state.url||''}),
       title: state.title===douyinTitle ? okGate({expected:douyinTitle,actual:state.title}) : failedGate({expected:douyinTitle,actual:state.title}),
       description: state.prose===douyinDescription ? okGate({expected:douyinDescription,actual:state.prose}) : failedGate({expected:douyinDescription,actual:state.prose,editorText:state.editorText}),
       tags: state.selected.length===douyinTopics.length&&!state.plainResidue.length&&!state.duplicates.length ? okGate({requested:douyinTopics,selected:state.selected,tokenCounts:state.tokenCounts}) : failedGate({requested:douyinTopics,selected:state.selected,plainResidue:state.plainResidue,duplicates:state.duplicates,tokenCounts:state.tokenCounts,editorText:state.editorText}),
@@ -115,21 +115,94 @@ async function waitExistingDouyinUpload() {
   return {...after,actions:{upload:{mode:'resume_existing'}},blocker:typedBlocker('UPLOAD_STALLED','抖音恢复中的视频没有在等待窗口内稳定完成',{retryable:true,evidence:after.gates.video.evidence})};
 }
 
-async function uploadDouyin() {
-  let before=await inspectDouyin();
-  if(before.gates.video.ok)return {...before,actions:{upload:{mode:'already_ready'}}};
-  if(!before.gates.draftIdentity.ok)return {...before,blocker:typedBlocker('FOREIGN_DRAFT','抖音当前编辑器属于其他视频草稿',{evidence:before.gates.draftIdentity.evidence})};
-  if(before.gates.video.evidence?.uploading===true)return await waitExistingDouyinUpload();
-  if(before.gates.video.evidence?.resumeDialog){
-    const point=await js(String.raw`(() => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const item=[...document.querySelectorAll('button,[role="button"],div,span')].map(el=>({el,text:c(el.innerText||el.textContent||''),r:el.getBoundingClientRect()})).filter(x=>x.text==='放弃'&&x.r.width>12&&x.r.height>=8&&x.r.width<160&&x.r.height<70).sort((a,b)=>a.r.width*a.r.height-b.r.width*b.r.height)[0];if(!item)return null;const r=item.r;return{x:r.left+r.width/2,y:r.top+r.height/2}})()`);
-    if(!point)return {...before,blocker:typedBlocker('SELECTOR_DRIFT','douyin discard button missing')};
-    await click([point.x,point.y],{label:'discard stale douyin upload'}).catch(()=>{});await wait(1.5);
+async function activateDouyinUploadLifecycle() {
+  await cdp('Page.bringToFront', {}).catch(() => null);
+  await cdp('Page.setWebLifecycleState', { state: 'active' }).catch(() => null);
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => null);
+  return await js(String.raw`(() => ({url:location.href,readyState:document.readyState,visibilityState:document.visibilityState,hasFocus:document.hasFocus()}))()`);
+}
+
+async function exposeDouyinVideoInput() {
+  return await js(String.raw`(() => {
+    const compact=v=>String(v||'').replace(/\s+/g,' ').trim();
+    for(const stale of document.querySelectorAll('#vp2-douyin-video'))stale.removeAttribute('id');
+    const input=[...document.querySelectorAll('input[type=file]')].find(el=>/video|\.mp4|\.mov|\.mkv|\.flv/i.test(el.accept||''));
+    const evidence={url:location.href,readyState:document.readyState,visibilityState:document.visibilityState,hasFocus:document.hasFocus(),bodySample:compact(document.body?.innerText||'').slice(0,280)};
+    if(!input)return {ok:false,reason:'douyin video input missing',...evidence};
+    input.value='';
+    input.id='vp2-douyin-video';
+    return {ok:true,selector:'#vp2-douyin-video',accept:input.accept||'',...evidence};
+  })()`);
+}
+
+async function waitForDouyinUploadEntry() {
+  const probes=[];
+  let navigationAttempts=0;
+  let discardAttempts=0;
+  for(let attempt=1;attempt<=16;attempt+=1){
+    if(attempt===1||attempt%4===0)await activateDouyinUploadLifecycle();
+    const current=await inspectDouyin();
+    const videoEvidence=current.gates.video.evidence||{};
+    if(!current.gates.authenticated.ok){
+      return {kind:'blocked',current,blocker:typedBlocker('AUTH_REQUIRED','抖音登录状态失效',{requiresUser:true,evidence:current.gates.authenticated.evidence}),recovery:{attempt,navigationAttempts,discardAttempts,probes:probes.slice(-8)}};
+    }
+    if(current.gates.video.ok)return {kind:'ready',current,recovery:{attempt,navigationAttempts,discardAttempts,probes:probes.slice(-8)}};
+    if(!current.gates.draftIdentity.ok){
+      return {kind:'blocked',current,blocker:typedBlocker('FOREIGN_DRAFT','抖音当前编辑器属于其他视频草稿',{evidence:current.gates.draftIdentity.evidence}),recovery:{attempt,navigationAttempts,discardAttempts,probes:probes.slice(-8)}};
+    }
+    if(videoEvidence.uploading===true)return {kind:'uploading',current,recovery:{attempt,navigationAttempts,discardAttempts,probes:probes.slice(-8)}};
+    if(videoEvidence.resumeDialog){
+      if(discardAttempts>=2){
+        return {kind:'blocked',current,blocker:typedBlocker('STATE_AMBIGUOUS','抖音未发布草稿弹窗在重试后仍未关闭',{retryable:true,evidence:videoEvidence}),recovery:{attempt,navigationAttempts,discardAttempts,probes:probes.slice(-8)}};
+      }
+      const point=await js(String.raw`(() => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const item=[...document.querySelectorAll('button,[role="button"],div,span')].map(el=>({el,text:c(el.innerText||el.textContent||''),r:el.getBoundingClientRect()})).filter(x=>x.text==='放弃'&&x.r.width>12&&x.r.height>=8&&x.r.width<160&&x.r.height<70).sort((a,b)=>a.r.width*a.r.height-b.r.width*b.r.height)[0];if(!item)return null;const r=item.r;return{x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+      if(!point)return {kind:'blocked',current,blocker:typedBlocker('SELECTOR_DRIFT','douyin discard button missing'),recovery:{attempt,navigationAttempts,discardAttempts,probes:probes.slice(-8)}};
+      discardAttempts+=1;
+      await click([point.x,point.y],{label:'discard stale douyin upload'}).catch(()=>{});
+      probes.push({attempt,action:'discard_resume_dialog',discardAttempts});
+      await wait(1.5);
+      continue;
+    }
+    let exposed=await exposeDouyinVideoInput();
+    if(exposed.ok&&(exposed.visibilityState!=='visible'||exposed.hasFocus!==true)){
+      await activateDouyinUploadLifecycle();
+      exposed=await exposeDouyinVideoInput();
+    }
+    probes.push({attempt,ok:exposed.ok,url:exposed.url,readyState:exposed.readyState,visibilityState:exposed.visibilityState,hasFocus:exposed.hasFocus,reason:exposed.reason||null});
+    if(exposed.ok)return {kind:'input',current,exposed,recovery:{attempt,navigationAttempts,discardAttempts,probes:probes.slice(-8)}};
+    const needsRouteRecovery=navigationAttempts===0&&videoEvidence.uploaded!==true&&videoEvidence.uploading!==true&&videoEvidence.onEditorRoute!==true&&(videoEvidence.onUploadRoute!==true||attempt===4);
+    if(needsRouteRecovery){
+      navigationAttempts+=1;
+      probes.push({attempt,action:'navigate_upload_url',url:PLATFORM_URLS.douyin,fromUrl:videoEvidence.url||''});
+      await gotoAndWait(PLATFORM_URLS.douyin,{timeout:45,settle:2});
+      const guard=await armFinalPublishGuard();
+      if(!guard.ok||!guard.armed){
+        const currentAfterNavigation=await inspectDouyin();
+        return {kind:'blocked',current:currentAfterNavigation,blocker:typedBlocker('INPUT_CHANNEL_BROKEN','抖音定向恢复后无法重新挂载最终发布保护',{retryable:true,evidence:guard}),recovery:{attempt,navigationAttempts,discardAttempts,probes:probes.slice(-8)}};
+      }
+      await activateDouyinUploadLifecycle();
+      await wait(1.5);
+      continue;
+    }
+    await wait(1.5);
   }
+  const current=await inspectDouyin();
+  const recovery={attempt:16,navigationAttempts,discardAttempts,probes:probes.slice(-8)};
+  return {kind:'blocked',current,blocker:typedBlocker('SELECTOR_DRIFT','抖音上传页在等待和一次定向恢复后仍未出现真实视频输入框',{retryable:true,evidence:recovery}),recovery};
+}
+
+async function uploadDouyin() {
+  const entry=await waitForDouyinUploadEntry();
+  if(entry.kind==='blocked')return {...entry.current,uploadEntryRecovery:entry.recovery,blocker:entry.blocker};
+  if(entry.kind==='ready')return {...entry.current,actions:{upload:{mode:'already_ready',entryRecovery:entry.recovery}}};
+  if(entry.kind==='uploading')return await waitExistingDouyinUpload();
+  let before=entry.current;
   const attempts=[];
   for(let attempt=1;attempt<=2;attempt+=1){
-    const exposed=await js(String.raw`(() => { const input=[...document.querySelectorAll('input[type=file]')].find(el=>/video|\.mp4|\.mov|\.mkv|\.flv/i.test(el.accept||'')); if(!input)return {ok:false,reason:'douyin video input missing'}; input.value=''; input.id='vp2-douyin-video'; return {ok:true,selector:'#vp2-douyin-video'} })()`);
-    if(!exposed.ok)return {...before,blocker:typedBlocker('SELECTOR_DRIFT',exposed.reason)};
-    try{await uploadFile(exposed.selector,videoPath);}catch(error){return {...before,blocker:typedBlocker('UPLOAD_NOT_STARTED',String(error?.message||error),{retryable:true,evidence:{attempt}})};}
+    await activateDouyinUploadLifecycle();
+    const exposed=await exposeDouyinVideoInput();
+    if(!exposed.ok)return {...before,uploadEntryRecovery:entry.recovery,blocker:typedBlocker('SELECTOR_DRIFT',exposed.reason,{evidence:exposed})};
+    try{await uploadFile(exposed.selector,videoPath);}catch(error){return {...before,uploadEntryRecovery:entry.recovery,blocker:typedBlocker('UPLOAD_NOT_STARTED',String(error?.message||error),{retryable:true,evidence:{attempt}})};}
     let stableSince=0;
     let activityObserved=false;
     let current=before;
@@ -140,7 +213,7 @@ async function uploadDouyin() {
       if(video.uploading||video.failed!==true)activityObserved=true;
       if(current.gates.video.ok){
         if(!stableSince)stableSince=Date.now();
-        if(Date.now()-stableSince>=10000)return {...current,actions:{upload:{mode:'injected'},uploadAttempts:attempts.concat({attempt,result:'ready'})}};
+        if(Date.now()-stableSince>=10000)return {...current,actions:{upload:{mode:'injected',entryRecovery:entry.recovery},uploadAttempts:attempts.concat({attempt,result:'ready'})}};
       }else stableSince=0;
       if(video.failed===true&&!video.uploading&&(activityObserved||i>=5)){
         attempts.push({attempt,result:'explicit_failure',evidence:video});
@@ -148,13 +221,13 @@ async function uploadDouyin() {
       }
     }
     const after=await inspectDouyin();
-    if(after.gates.video.ok)return {...after,actions:{upload:{mode:'injected'},uploadAttempts:attempts.concat({attempt,result:'ready'})}};
+    if(after.gates.video.ok)return {...after,actions:{upload:{mode:'injected',entryRecovery:entry.recovery},uploadAttempts:attempts.concat({attempt,result:'ready'})}};
     const video=after.gates.video.evidence||{};
     if(video.failed===true&&attempt<2){await wait(2);before=after;continue;}
     const blocker=video.failed===true
       ? typedBlocker('PLATFORM_REJECTED_ASSET','抖音明确显示视频上传失败，已完成一次有界重试',{retryable:true,evidence:{attempts,video}})
       : typedBlocker('UPLOAD_STALLED','抖音视频没有在等待窗口内稳定完成',{retryable:true,evidence:{attempts,video}});
-    return {...after,actions:{upload:{mode:'injected'},uploadAttempts:attempts},blocker};
+    return {...after,actions:{upload:{mode:'injected',entryRecovery:entry.recovery},uploadAttempts:attempts},blocker};
   }
   const after=await inspectDouyin();
   return {...after,blocker:typedBlocker('UPLOAD_STALLED','抖音视频重试后仍未稳定完成',{retryable:true,evidence:after.gates.video.evidence})};
@@ -337,9 +410,17 @@ async function uploadDouyinCoverSlot(asset) {
   const active=await js(String.raw`(() => Boolean([...document.querySelectorAll('[role="dialog"]')].find(el=>!/animate-hide/.test(String(el.className||''))&&(el.innerText||el.textContent||'').includes('封面'))))()`);
   if(!active){
     const prepared=await js(String.raw`((slot) => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const re=slot==='portrait'?/竖封面\s*3\s*:\s*4|竖封面3:4/:/横封面\s*4\s*:\s*3|横封面4:3/;const label=[...document.querySelectorAll('div,span')].filter(el=>re.test(c(el.innerText||el.textContent||''))&&c(el.innerText||el.textContent||'').length<40).sort((a,b)=>c(a.innerText||a.textContent||'').length-c(b.innerText||b.textContent||'').length)[0];const card=label?.closest('.coverControl-CjlzqC')||label?.parentElement?.parentElement;if(!card)return {ok:false,reason:'douyin cover slot control missing'};card.id='vp2-douyin-cover-card-'+slot;card.scrollIntoView({block:'center',inline:'center'});return {ok:true,selector:'#'+card.id}})(${JSON.stringify(asset.slot)})`);
-    if(!prepared.ok)return {...prepared,slot:asset.slot};await hover(prepared.selector,{label:`reveal douyin ${asset.slot} cover`}).catch(()=>{});await wait(.5);const trigger=await js(String.raw`((selector,slot) => {const card=document.querySelector(selector);const target=card?.querySelector('.title-wA45Xd,.filter-k_CjvJ')||card;if(!target)return {ok:false,reason:'douyin cover edit trigger missing'};target.id='vp2-douyin-cover-trigger-'+slot;return {ok:true,selector:'#'+target.id}})(${JSON.stringify(prepared.selector)},${JSON.stringify(asset.slot)})`);if(!trigger.ok)return {...trigger,slot:asset.slot};await click(trigger.selector,{label:`open douyin ${asset.slot} cover`}).catch(()=>{});await wait(2);
+    if(!prepared.ok)return {...prepared,slot:asset.slot};await hover(prepared.selector,{label:`reveal douyin ${asset.slot} cover`}).catch(()=>{});await wait(.5);const trigger=await js(String.raw`((selector,slot) => {const card=document.querySelector(selector);const target=card?.querySelector('.title-wA45Xd,.filter-k_CjvJ,.cover-Jg3T4p')||card;if(!target)return {ok:false,reason:'douyin cover edit trigger missing'};target.id='vp2-douyin-cover-trigger-'+slot;return {ok:true,selector:'#'+target.id}})(${JSON.stringify(prepared.selector)},${JSON.stringify(asset.slot)})`);if(!trigger.ok)return {...trigger,slot:asset.slot};await click(trigger.selector,{label:`open douyin ${asset.slot} cover`}).catch(()=>{});await wait(1.5);
+    const openedAfterClick=await js(String.raw`(() => Boolean([...document.querySelectorAll('[role="dialog"]')].find(el=>!/animate-hide/.test(String(el.className||''))&&(el.innerText||el.textContent||'').includes('封面'))))()`);
+    if(!openedAfterClick){
+      await js(String.raw`((selector) => {const card=document.querySelector(selector);const target=card?.querySelector('.title-wA45Xd')||card?.querySelector('.filter-k_CjvJ')||card?.querySelector('.cover-Jg3T4p')||card;if(target)target.click();return Boolean(target)})(${JSON.stringify(prepared.selector)})`);
+      await wait(1.8);
+    }
   }
-  const exposed=await js(String.raw`((slot) => {const dialog=[...document.querySelectorAll('[role="dialog"]')].find(el=>!/animate-hide/.test(String(el.className||''))&&(el.innerText||el.textContent||'').includes('封面'));if(!dialog)return {ok:false,reason:'douyin cover dialog missing'};const active=[...dialog.querySelectorAll('[class*="step-active"]')].map(el=>(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim()).join(' ');const expected=slot==='portrait'?'竖封面':'横封面';if(active&&!active.includes(expected))return {ok:false,reason:'douyin cover dialog opened on wrong slot',active,expected};const input=dialog.querySelector('.upload-BvM5FF input.semi-upload-hidden-input')||[...dialog.querySelectorAll('input[type=file]')].find(el=>(el.parentElement?.innerText||'').includes('点击上传文件'));if(!input)return {ok:false,reason:'douyin custom cover input missing'};input.id='vp2-douyin-cover-'+slot;return {ok:true,selector:'#'+input.id,active}})(${JSON.stringify(asset.slot)})`);
+  const tabSwitched=await js(String.raw`(() => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const dialog=[...document.querySelectorAll('[role="dialog"]')].find(el=>!/animate-hide/.test(String(el.className||''))&&(el.innerText||el.textContent||'').includes('封面'));if(!dialog)return {ok:false,reason:'douyin cover dialog missing'};const existing=dialog.querySelector('.upload-BvM5FF input.semi-upload-hidden-input')||[...dialog.querySelectorAll('input[type=file]')].find(el=>/image|png|jpe?g/i.test(el.accept||'')||(el.parentElement?.innerText||'').includes('点击上传'));const uploadTab=[...dialog.querySelectorAll('div,span,button')].find(el=>c(el.innerText||el.textContent||'')==='上传封面'&&el.getBoundingClientRect().width>10&&el.getBoundingClientRect().height>10);if(uploadTab){uploadTab.click();return {ok:true,clickedTab:true,hadExisting:Boolean(existing)}}return {ok:true,clickedTab:false,hadExisting:Boolean(existing)}})()`);
+  if(!tabSwitched.ok)return tabSwitched;
+  if(tabSwitched.clickedTab)await wait(.8);
+  const exposed=await js(String.raw`((slot) => {const dialog=[...document.querySelectorAll('[role="dialog"]')].find(el=>!/animate-hide/.test(String(el.className||''))&&(el.innerText||el.textContent||'').includes('封面'));if(!dialog)return {ok:false,reason:'douyin cover dialog missing'};const active=[...dialog.querySelectorAll('[class*="step-active"]')].map(el=>(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim()).join(' ');const expected=slot==='portrait'?'竖封面':'横封面';if(active&&!active.includes(expected))return {ok:false,reason:'douyin cover dialog opened on wrong slot',active,expected};const input=dialog.querySelector('.upload-BvM5FF input.semi-upload-hidden-input')||[...dialog.querySelectorAll('input[type=file]')].find(el=>/image|png|jpe?g/i.test(el.accept||'')||(el.parentElement?.innerText||'').includes('点击上传'));if(!input)return {ok:false,reason:'douyin custom cover input missing'};input.id='vp2-douyin-cover-'+slot;return {ok:true,selector:'#'+input.id,active}})(${JSON.stringify(asset.slot)})`);
   if(!exposed.ok)return exposed;try{await uploadFile(exposed.selector,asset.path)}catch(error){return {ok:false,reason:String(error?.message||error)}}await wait(3);
   const allowedLabels=asset.slot==='portrait'?['设置横封面','完成']:['完成'];let action=null;
   for(let attempt=0;attempt<30&&!action;attempt+=1){action=await js(String.raw`((labels) => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const dialog=[...document.querySelectorAll('[role="dialog"]')].find(el=>!/animate-hide/.test(String(el.className||'')));const buttons=[...dialog?.querySelectorAll('button,[role="button"]')||[]];for(const label of labels){const button=buttons.find(el=>c(el.innerText||el.textContent||'')===label&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&!/disabled/.test(String(el.className||'')));if(button){const r=button.getBoundingClientRect();return{label,x:r.left+r.width/2,y:r.top+r.height/2}}}return null})(${JSON.stringify(allowedLabels)})`);if(!action)await wait(.75)}

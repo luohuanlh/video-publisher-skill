@@ -105,6 +105,7 @@ export function readPackage(packagePath, { config: suppliedConfig } = {}) {
     kuaishou: String(parsed.kuaishouTitle || title).trim(),
   };
   const description = normalizeDescription(parsed.description || "");
+  const xhsDescription = normalizeDescription(parsed.xhsDescription || "");
   const douyinDescription = normalizeDescription(parsed.douyinDescription || parsed.description || "");
   const bilibiliDescription = normalizeDescription(parsed.bilibiliDescription || parsed.description || "");
   const wechatDescription = normalizeDescription(parsed.wechatDescription || parsed.description || "");
@@ -145,6 +146,7 @@ export function readPackage(packagePath, { config: suppliedConfig } = {}) {
     title,
     platformTitle,
     description,
+    xhsDescription,
     douyinDescription,
     bilibiliDescription,
     wechatDescription,
@@ -165,7 +167,7 @@ export function validateCommonPackage(pkg) {
   const errors = [];
   if (!pkg.title) errors.push("title is required");
   if (hasLiteralEscapedNewline(pkg.title)) errors.push("title contains literal escaped newline");
-  for (const key of ["description", "douyinDescription", "bilibiliDescription", "wechatDescription", "kuaishouDescription"]) {
+  for (const key of ["description", "xhsDescription", "douyinDescription", "bilibiliDescription", "wechatDescription", "kuaishouDescription"]) {
     if (hasLiteralEscapedNewline(pkg[key])) errors.push(`${key} contains literal escaped newline; use real newlines`);
   }
   return errors;
