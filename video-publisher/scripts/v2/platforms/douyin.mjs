@@ -528,4 +528,32 @@ async function mutateDouyin() {
   return { ...after, actions, receipts };
 }
 
+async function publishPlatform(){
+  const pre=await inspectDouyin();
+  if(!pre.gates.title.ok||!pre.gates.video.ok){
+    return {published:false,finalPublishClicked:false,blocker:typedBlocker('STATE_AMBIGUOUS','抖音发布前标题或视频未就绪',{evidence:{title:pre.gates.title,video:pre.gates.video}})};
+  }
+  const guardBefore=await inspectFinalPublishGuard();
+  if(guardBefore.armed){
+    const saved=await js(String.raw`(() => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const b=[...document.querySelectorAll('button,[role="button"]')].find(el=>/^(暂存离开|存草稿)$/.test(c(el.innerText||el.textContent||''))&&el.getBoundingClientRect().width>20);if(!b)return false;b.click();return true})()`);
+    if(!saved)return {published:false,finalPublishClicked:false,blocker:typedBlocker('ACTION_FAILED','抖音暂存离开按钮未找到')};
+    await wait(4);
+    await gotoAndWait('https://creator.douyin.com/creator-micro/content/upload?enter_from=publish',{timeout:45,settle:3});
+    const guardAfter=await inspectFinalPublishGuard();
+    if(guardAfter.armed)return {published:false,finalPublishClicked:false,blocker:typedBlocker('STATE_AMBIGUOUS','抖音重加载后发布保护仍未卸载',{evidence:guardAfter})};
+    const resumed=await js(String.raw`(() => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const b=[...document.querySelectorAll('button,[role="button"],span,div')].find(el=>c(el.innerText||el.textContent||'')==='继续编辑'&&el.getBoundingClientRect().width>15);if(!b)return false;b.click();return true})()`);
+    if(resumed)await wait(4);
+  }
+  const clean=await inspectDouyin();
+  if(!clean.gates.title.ok)return {published:false,finalPublishClicked:false,blocker:typedBlocker('STATE_AMBIGUOUS','抖音干净草稿标题不一致',{evidence:clean.gates.title})};
+  const submitSel=await js(String.raw`(() => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const b=[...document.querySelectorAll('button,[role="button"]')].find(el=>c(el.innerText||el.textContent||'')==='发布'&&!el.disabled&&el.getBoundingClientRect().width>20);if(!b)return null;b.id='vp2-douyin-publish-now';b.scrollIntoView({block:'center'});return '#vp2-douyin-publish-now'})()`);
+  if(!submitSel)return {published:false,finalPublishClicked:false,blocker:typedBlocker('SELECTOR_DRIFT','抖音发布按钮未找到')};
+  await click(submitSel,{label:'authorized publish douyin'});
+  await wait(6);
+  const url=await js(String.raw`(() => location.href)()`);
+  const done=await js(String.raw`(() => String(document.body?.innerText||'').replace(/\s+/g,' ').slice(0,500))()`);
+  const published=/content\/manage/.test(url)||/发布成功|审核中/.test(done);
+  return {published,finalPublishClicked:true,liveUrl:null,evidence:{url,doneSample:done.slice(0,260)},...(published?{}:{blocker:typedBlocker('STATE_AMBIGUOUS','已点击抖音发布，但未回读到成功状态',{evidence:{url,done}})})};
+}
+
 async function runPlatformPhase(){if(phase==='inspect'||phase==='verify')return await inspectDouyin();if(phase==='upload')return await uploadDouyin();if(phase==='mutate')return await mutateDouyin();return {...(await inspectDouyin()),blocker:typedBlocker('ACTION_FAILED',`unsupported Douyin phase: ${phase}`)}}

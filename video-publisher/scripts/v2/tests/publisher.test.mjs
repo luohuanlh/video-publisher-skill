@@ -318,3 +318,39 @@ test("two different jobs under one state root cannot split platform ownership", 
   assert.equal(stateFiles.length,1,"the refused job must not write state");
   assert.equal(fs.existsSync(path.join(root,".publisher","orchestrator.lock")),false);
 });
+
+test("publisher rejects --publish-authorized combined with --inspect-only", async () => {
+  const root=await fs.promises.mkdtemp(path.join(os.tmpdir(),"video-publisher-v2-pub-flag-test-"));
+  const configPath=path.join(root,"config.json");
+  await fs.promises.writeFile(configPath,JSON.stringify({schemaVersion:2,onboarding:{completed:true},sourceDirectory:root,availablePlatforms:["xiaohongshu"],defaultPlatforms:["xiaohongshu"],declarations:{originalityPolicy:"all_videos_original"}}));
+  const result=await run(process.execPath,[path.join(V2_DIR,"publisher.mjs"),path.join(root,"missing.json"),"pub-flag","xiaohongshu","--inspect-only","--publish-authorized"],{env:{...process.env,VIDEO_PUBLISHER_CONFIG:configPath}});
+  assert.equal(result.code,2);
+  assert.match(result.stderr,/cannot be combined with --inspect-only/);
+  await fs.promises.rm(root,{recursive:true,force:true});
+});
+
+test("publisher executes serial publish phase only when --publish-authorized is passed and after READY", async () => {
+  const root=await fs.promises.mkdtemp(path.join(os.tmpdir(),"video-publisher-v2-pub-auth-test-"));
+  const log=path.join(root,"events.ndjson");
+  const videoPath=path.join(root,"sample-video.mp4");
+  const packagePath=path.join(root,"package.json");
+  const configPath=path.join(root,"config.json");
+  await fs.promises.writeFile(videoPath,"test video fixture");
+  await fs.promises.writeFile(configPath,JSON.stringify({schemaVersion:2,onboarding:{completed:true},sourceDirectory:root,availablePlatforms:["xiaohongshu","bilibili"],defaultPlatforms:["xiaohongshu","bilibili"],declarations:{originalityPolicy:"all_videos_original"},execution:{checkConcurrency:2,uploadConcurrency:2}}));
+  await fs.promises.writeFile(packagePath,JSON.stringify({videoPath,title:"Auth pub test",xhsTopics:["Test"],bilibiliDescription:"Test",bilibiliTags:["Test"],cover:{uploadCustomCover:false}}));
+  const baseEnv={...process.env,VIDEO_PUBLISHER_CONFIG:configPath,VIDEO_PUBLISHER_V2_RUNNER:path.join(DIR,"mock-runner.mjs"),VIDEO_PUBLISHER_V2_MOCK_LOG:log};
+  const draftRun=await run(process.execPath,[path.join(V2_DIR,"publisher.mjs"),packagePath,"draft-only","--state-root",root],{env:baseEnv});
+  assert.equal(draftRun.code,0,`${draftRun.stderr}\n${draftRun.stdout}`);
+  const draftEvents=(await fs.promises.readFile(log,"utf8")).trim().split(/\n/).map(line=>JSON.parse(line));
+  assert.equal(draftEvents.some(item=>item.phase==="publish"),false,"default run must never publish");
+
+  const pubRun=await run(process.execPath,[path.join(V2_DIR,"publisher.mjs"),packagePath,"draft-only","--publish-authorized","--state-root",root],{env:baseEnv});
+  assert.equal(pubRun.code,0,`${pubRun.stderr}\n${pubRun.stdout}`);
+  const pubSummary=JSON.parse(pubRun.stdout);
+  assert.equal(pubSummary.status,"published");
+  assert.equal(pubSummary.published,true);
+  assert.equal(pubSummary.publishAuthorizedThisRun,true);
+  assert.equal(pubSummary.platforms.xiaohongshu.liveUrl,"https://example.test/xiaohongshu/mock");
+  assert.equal(pubSummary.platforms.bilibili.liveUrl,"https://example.test/bilibili/mock");
+  await fs.promises.rm(root,{recursive:true,force:true});
+});

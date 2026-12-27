@@ -185,8 +185,8 @@ export function validateCoverPackage(pkg, platform) {
   if (platform === "douyin" && assets.length !== 2) {
     errors.push("douyin custom cover upload requires both 3:4 portrait and 4:3 landscape covers");
   }
-  if (platform === "wechat_channels" && assets.length !== 2) {
-    errors.push("wechat_channels custom cover upload requires both 3:4 personal-profile and 4:3 share-card covers");
+  if (platform === "wechat_channels" && !assets.some(asset => asset.ratio === "3:4")) {
+    errors.push("wechat_channels custom cover upload requires a 3:4 personal-profile/share-card cover");
   }
   for (const asset of assets) {
     if (!asset.path || !fs.existsSync(asset.path)) {

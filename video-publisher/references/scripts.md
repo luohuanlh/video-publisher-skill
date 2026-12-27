@@ -61,13 +61,32 @@ Options:
 ```text
 --inspect-only
 --confirm-original-rights
+--publish-authorized
 --state-root <dir>
 --job-id <id>
 --check-concurrency <positive integer>
 --upload-concurrency <positive integer>
 ```
 
+`--publish-authorized` is strictly single-run, never persisted to config, and cannot be combined with `--inspect-only`. It runs serial clean-draft reload and publish clicks only after every platform passes fresh `READY` verification with the draft guard armed.
+
 UI concurrency is fixed at `1` and has no public override.
+
+## Cover Preparation & First Comments
+
+```bash
+node scripts/prepare-covers.mjs \
+  --input /absolute/path/cover.png \
+  --out-dir /absolute/path/covers \
+  --align top --prefix my_cover
+
+node scripts/post-comments.mjs \
+  --text-file /absolute/path/comment.txt \
+  --targets x,youtube,bilibili,douyin,xiaohongshu,wechat_channels \
+  --dry-run
+```
+
+`prepare-covers.mjs` outputs non-destructive `3:4` (`1080×1440`), `4:3` (`1440×1080`), and one labeled side-by-side preview JPEG. `post-comments.mjs` encodes verified per-platform character limits (`x: 25000`, `youtube: 10000`, `wechat_channels: 2000`, `bilibili: 1000`, `douyin: 500`, `xiaohongshu: 300`), splits long text on paragraph boundaries with `（i/N）` labels, and refuses live posting unless `--confirm-post` is passed.
 
 State defaults to `~/.video-publisher/v2-jobs/<job-id>/`. The job stores the package fingerprint, numeric task-space ids, exact stable task-space names, task-space-bound receipts, observations, compact verdicts, an atomic one-generation `state.backup.json`, and schema-`2` receipt checkpoints under `checkpoints/`. An invalid primary state may recover only from a fingerprint-matching backup; the corrupt file is preserved as `state.corrupt-<timestamp>.json`, after which all platform gates are read again.
 

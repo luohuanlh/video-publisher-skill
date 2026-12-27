@@ -151,6 +151,11 @@ async function preparePlatform() {
   const task = await selectTaskSpace();
   const selected = await selectPlatformTab();
   if (!selected.ok) return { task, selected };
+  if (phase === 'publish') {
+    // Explicit single-run publish mode intentionally skips mounting the draft guard;
+    // individual publish adapters also full-page reload a clean draft before clicking.
+    return { task, selected, guard: { ok: true, armed: false, skippedForAuthorizedPublish: true } };
+  }
   const guard = await armFinalPublishGuard();
   if (!guard.ok || !guard.armed) {
     return {
@@ -260,6 +265,28 @@ async function emitObservation(observation) {
     ? okGate(safetyEvidence)
     : failedGate(safetyEvidence);
   delete payload.ready;
+  cliLog(V2_RESULT_PREFIX + JSON.stringify(payload));
+  return payload;
+}
+
+async function emitPublishResult(result) {
+  const payload = {
+    schemaVersion: 1,
+    platform,
+    phase: 'publish',
+    taskSpaceId: activeTaskSpace?.id ?? null,
+    taskSpace: activeTaskSpace?.name || taskName,
+    taskSpaceRecovery,
+    observedAt: new Date().toISOString(),
+    publishAuthorizedThisRun: publishAuthorized === true,
+    finalPublishClicked: result?.finalPublishClicked === true,
+    published: result?.published === true,
+    liveUrl: result?.liveUrl || null,
+    draftId: result?.draftId || null,
+    blocker: result?.blocker || null,
+    evidence: result?.evidence || {},
+    gates: result?.gates || {},
+  };
   cliLog(V2_RESULT_PREFIX + JSON.stringify(payload));
   return payload;
 }

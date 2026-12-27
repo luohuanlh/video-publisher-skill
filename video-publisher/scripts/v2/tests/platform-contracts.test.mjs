@@ -228,7 +228,25 @@ test("Xiaohongshu supports optional explicit prose body and new 编辑封面 / �
   assert.ok(coverStart >= 0 && coverEnd > coverStart);
   const coverFlow = source.slice(coverStart, coverEnd);
   assert.match(coverFlow, /\.cover-edit-entry/, "the current 编辑封面 trigger must be preferred");
-  assert.match(coverFlow, /\^\(确定\|完成\)\$/, "cover confirmation must support both 确定 and 完成");
+  assert.match(coverFlow, /\^\(确定\|确认\|完成\)\$/, "cover confirmation must support 确定, 确认, and 完成");
+  assert.match(source, /xhs-publish-btn/, "closed Shadow DOM footer host must be recognized");
+  assert.match(source, /async function publishPlatform/, "opt-in clean-reload publish flow must remain discoverable");
+});
+
+test("WeChat Channels supports unified 3:4 cover card and 编辑封面 dialog", () => {
+  const source = fs.readFileSync(path.join(PLATFORM_DIR, "wechat-channels.mjs"), "utf8");
+  assert.match(source, /unifiedCover=/, "must detect unified single 3:4 cover layout");
+  assert.match(source, /个人主页和分享卡片/, "must recognize unified cover card label");
+  assert.match(source, /编辑封面/, "must match unified cover modal title");
+  assert.match(source, /async function publishPlatform/, "opt-in clean-reload publish flow must remain discoverable");
+});
+
+test("Bilibili continues adding remaining tags when one tag fails and supports opt-in partial warning", () => {
+  const source = fs.readFileSync(path.join(PLATFORM_DIR, "bilibili.mjs"), "utf8");
+  assert.match(source, /const rejectedTags=\[\]/, "must collect rejected tags without aborting remaining tags");
+  assert.match(source, /if\(!committed\)rejectedTags\.push\(tag\)/, "must continue loop after a failed tag");
+  assert.match(source, /bilibiliAllowPartialTags/, "must support explicit opt-in warning-only mode");
+  assert.match(source, /async function publishPlatform/, "opt-in clean-reload publish flow must remain discoverable");
 });
 
 test("WeChat Channels treats an absent original checkbox on uploaded short videos as unavailable instead of blocking covers", () => {

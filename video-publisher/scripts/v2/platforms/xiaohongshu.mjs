@@ -65,6 +65,26 @@ async function inspectXiaohongshu() {
     return { text: text.slice(0, 2600), title, editorText, plainText, selected, topicCounts, plainResidue, duplicate, originalEnabled, activeDialogs, coverBg, filenameVisible, uploaded, uploading, failed, loginRequired }
   })(${JSON.stringify(xhsVideoName)}, ${JSON.stringify(xhsTitle)}, ${JSON.stringify(xhsTopics)})`);
   const buttons = await inspectFinalButtons(/^(发布|发布笔记)$/);
+  const shadowPublishBtn = await js(String.raw`(() => {
+    const host = document.querySelector('xhs-publish-btn');
+    if (!host) return null;
+    const r = host.getBoundingClientRect();
+    const s = getComputedStyle(host);
+    if (r.width < 120 || r.height < 30 || s.display === 'none' || s.visibility === 'hidden') return null;
+    return {
+      text: '发布',
+      disabled: false,
+      buttonish: true,
+      shadowHost: 'xhs-publish-btn',
+      width: Math.round(r.width),
+      height: Math.round(r.height),
+      rect: { x: r.x, y: r.y, w: r.width, h: r.height },
+      saveRatioX: 0.43,
+      publishRatioX: 0.61,
+      display: s.display,
+      visibility: s.visibility,
+    };
+  })()`);
   const identityOk = !state.uploaded || state.filenameVisible || state.title === xhsTitle;
   const expectedDescription = compactText(xhsDescription);
   const actualDescription = compactText(state.plainText || '');
@@ -78,7 +98,7 @@ async function inspectXiaohongshu() {
   const coverOk = xhsCustomCover
     ? receiptMatches && !state.uploading
     : Boolean(state.coverBg) && !state.uploading;
-  const finalButton = buttons.find(button => button.buttonish) || buttons[0] || null;
+  const finalButton = buttons.find(button => button.buttonish) || buttons[0] || shadowPublishBtn || null;
   return {
     gates: {
       authenticated: state.loginRequired ? failedGate({ loginRequired: true }) : okGate({ url: PLATFORM_URLS.xiaohongshu }),
@@ -298,6 +318,11 @@ async function uploadXhsCover() {
     const trigger = await js(String.raw`(() => {
       const visible = el => { const r=el.getBoundingClientRect(), s=getComputedStyle(el); return r.width>8 && r.height>8 && s.display!=='none' && s.visibility!=='hidden' }
       const entry = [...document.querySelectorAll('.cover-edit-entry')].find(visible)
+        || [...document.querySelectorAll('div, span, button')].find(el => {
+          const text = String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+          const r = el.getBoundingClientRect();
+          return /^编辑封面/.test(text) && r.width > 20 && r.height > 12 && r.height < 80 && visible(el);
+        })
         || [...document.querySelectorAll('.cover-plugin-preview .default.row, .cover-plugin-preview .default.column')].find(visible)
       if (!entry) return { ok: false, reason: 'xiaohongshu cover edit entry missing' }
       entry.id = 'vp2-xhs-cover-entry'
@@ -322,11 +347,11 @@ async function uploadXhsCover() {
           .find(el=>compact(el.innerText||el.textContent||'')==='上传封面'&&visible(el))
         if(item){item.id='vp2-xhs-upload-cover-tab';item.scrollIntoView({block:'center',inline:'center'});return {ok:true,mode:'tab',selector:'#vp2-xhs-upload-cover-tab'}}
         const modal=[...document.querySelectorAll('.d-modal,[role="dialog"],[class*="modal"]')].find(el=>visible(el)&&/设置封面|编辑封面|封面/.test(compact(el.innerText||el.textContent||'')))
-        const uploadButton=[...(modal?.querySelectorAll('.upload-btn,button,div')||[])].find(el=>compact(el.innerText||el.textContent||'')==='上传图片'&&visible(el))
+        const uploadButton=[...(modal?.querySelectorAll('.upload-btn,button,div')||[])].find(el=>/^(上传图片|上传封面)$/.test(compact(el.innerText||el.textContent||''))&&visible(el))
         const modalInput=[...(modal?.querySelectorAll('input[type=file]')||[])].find(el=>/image|png|jpe?g/i.test(el.accept||''))
         if(uploadButton&&modalInput)return {ok:true,mode:'direct'}
         const pageImageInput=[...document.querySelectorAll('input[type=file]')].find(el=>/image|png|jpe?g/i.test(el.accept||''))
-        const confirmBtn=[...document.querySelectorAll('button,[role="button"]')].find(el=>visible(el)&&/^(确定|完成)$/.test(compact(el.innerText||el.textContent||'')))
+        const confirmBtn=[...document.querySelectorAll('button,[role="button"]')].find(el=>visible(el)&&/^(确定|确认|完成)$/.test(compact(el.innerText||el.textContent||'')))
         return pageImageInput&&(modal||confirmBtn)?{ok:true,mode:'direct'}:{ok:false}
       })()`);
       if (exposed.ok) {
@@ -374,7 +399,7 @@ async function uploadXhsCover() {
       const modal=modals.find(el=>/设置封面|编辑封面|封面/.test(compact(el.innerText||el.textContent||'')))||modals.at(-1)
       const scope=modal||document
       const button=[...scope.querySelectorAll('button,[role="button"]')]
-        .filter(el=>visible(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&/^(确定|完成)$/.test(compact(el.innerText||el.textContent||'')))
+        .filter(el=>visible(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&/^(确定|确认|完成)$/.test(compact(el.innerText||el.textContent||'')))
         .pop()
       if(!button)return {ok:false,hasModal:Boolean(modal),reason:'xiaohongshu cover confirm missing or disabled'}
       button.id='vp2-xhs-cover-confirm';button.scrollIntoView({block:'center',inline:'center'});return {ok:true,selector:'#vp2-xhs-cover-confirm',text:compact(button.innerText||button.textContent||'')}
@@ -423,6 +448,84 @@ async function mutateXiaohongshu() {
   const after = await inspectXiaohongshu();
   Object.assign(expectedReceipts, previousReceipts, receipts);
   return { ...after, actions, receipts };
+}
+
+async function publishPlatform() {
+  const pre = await inspectXiaohongshu();
+  if (!pre.gates.title.ok || !pre.gates.video.ok) {
+    return { published: false, finalPublishClicked: false, blocker: typedBlocker('STATE_AMBIGUOUS', '小红书发布前标题或视频未就绪', { evidence: { title: pre.gates.title, video: pre.gates.video } }) };
+  }
+  const clickPublishBar = async (ratioX, label) => {
+    const hostRect = await js(String.raw`(() => {
+      const el = document.querySelector('xhs-publish-btn');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height };
+    })()`);
+    if (hostRect && hostRect.w > 120 && hostRect.h > 30) {
+      await click([hostRect.x + hostRect.w * ratioX, hostRect.y + hostRect.h * 0.5], { label });
+      return { ok: true, mode: 'xhs-publish-btn', hostRect };
+    }
+    const sel = label.includes('save') ? /^(暂存离开|存草稿)$/ : /^(发布|发布笔记)$/;
+    const btn = await js(String.raw`((src) => {
+      const re = new RegExp(src);
+      const hit = [...document.querySelectorAll('button,[role="button"]')].find(el => re.test(String(el.innerText || '').trim()) && !el.disabled && el.getBoundingClientRect().width > 20);
+      if (!hit) return null;
+      hit.id = 'vp2-xhs-pub-action';
+      return '#vp2-xhs-pub-action';
+    })(${JSON.stringify(sel.source)})`);
+    if (!btn) return { ok: false, reason: `xhs control missing: ${label}` };
+    await click(btn, { label });
+    return { ok: true, mode: 'dom-button' };
+  };
+
+  // Save draft -> full-page reload unguarded editor -> verify -> real publish click.
+  const guardBefore = await inspectFinalPublishGuard();
+  if (guardBefore.armed) {
+    const saved = await clickPublishBar(0.43, 'save xhs draft before clean publish');
+    if (!saved.ok) return { published: false, finalPublishClicked: false, blocker: typedBlocker('ACTION_FAILED', saved.reason, { evidence: saved }) };
+    await wait(4);
+    await gotoAndWait(PLATFORM_URLS.xiaohongshu, { timeout: 45, settle: 3 });
+    const guardAfter = await inspectFinalPublishGuard();
+    if (guardAfter.armed) {
+      return { published: false, finalPublishClicked: false, blocker: typedBlocker('STATE_AMBIGUOUS', '小红书重加载后发布保护仍未卸载', { evidence: guardAfter }) };
+    }
+    const openedBox = await js(String.raw`(() => {
+      const el = [...document.querySelectorAll('div,span,button')].find(e => /草稿箱\s*\(\d+\)/.test(String(e.innerText || '').trim()) && e.getBoundingClientRect().width > 20 && e.getBoundingClientRect().height < 60);
+      if (!el) return false;
+      el.click();
+      return true;
+    })()`);
+    if (!openedBox) return { published: false, finalPublishClicked: false, blocker: typedBlocker('SELECTOR_DRIFT', '小红书草稿箱入口未找到') };
+    await wait(2);
+    const openedDraft = await js(String.raw`((title) => {
+      const cards = [...document.querySelectorAll('div')].filter(e => String(e.innerText || '').includes(title) && e.getBoundingClientRect().width > 80 && e.getBoundingClientRect().height > 40 && e.getBoundingClientRect().height < 400);
+      const card = cards[cards.length - 1];
+      if (!card) return false;
+      const edit = [...card.querySelectorAll('button,span,a,div')].find(e => String(e.innerText || '').trim() === '编辑' && e.getBoundingClientRect().width > 10);
+      if (edit) { edit.click(); return true; }
+      card.click();
+      return true;
+    })(${JSON.stringify(xhsTitle)})`);
+    if (!openedDraft) return { published: false, finalPublishClicked: false, blocker: typedBlocker('STATE_AMBIGUOUS', '小红书草稿箱未找到匹配稿件') };
+    await wait(4);
+  }
+  const cleanState = await inspectXiaohongshu();
+  if (!cleanState.gates.title.ok) {
+    return { published: false, finalPublishClicked: false, blocker: typedBlocker('STATE_AMBIGUOUS', '小红书干净草稿标题不一致', { evidence: cleanState.gates.title }) };
+  }
+  const clicked = await clickPublishBar(0.61, 'authorized publish xhs note');
+  if (!clicked.ok) return { published: false, finalPublishClicked: false, blocker: typedBlocker('ACTION_FAILED', clicked.reason, { evidence: clicked }) };
+  await wait(6);
+  const doneText = await js(String.raw`(() => String(document.body?.innerText || '').replace(/\s+/g, ' ').slice(0, 600))()`);
+  const published = /发布成功|审核中|笔记管理/.test(doneText) || !/publish\/publish/.test(await js(String.raw`(() => location.href)()`));
+  return {
+    published,
+    finalPublishClicked: true,
+    liveUrl: null,
+    evidence: { clicked, doneSample: doneText.slice(0, 260) },
+    ...(published ? {} : { blocker: typedBlocker('STATE_AMBIGUOUS', '已点击小红书发布，但未回读到成功状态', { evidence: { doneText } }) }),
+  };
 }
 
 async function runPlatformPhase() {

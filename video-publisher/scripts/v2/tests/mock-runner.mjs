@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { requiredGates } from "../lib/model.mjs";
 
 const [platform, , phase, taskSuffix, taskSpaceRaw] = process.argv.slice(2);
+const publishAuthorized = process.argv.includes("--publish-authorized");
 const taskSpaceId = Number(process.env.VIDEO_PUBLISHER_V2_MOCK_TASK_SPACE_ID || taskSpaceRaw) || ({ xiaohongshu: 11, douyin: 12, bilibili: 13, wechat_channels: 14, kuaishou: 15 }[platform]);
 const taskSpace = process.env.VIDEO_PUBLISHER_V2_TASK_NAME || `video publisher v2 ${platform} ${taskSuffix}`;
 const at = Date.now();
@@ -19,6 +20,26 @@ if (phase === "upload") gates.video = { ok: true, evidence: { stable: true } };
 if (brokenChannel) {
   for (const name of Object.keys(gates)) gates[name] = { ok: false, evidence: { reason: "mock input channel broken" } };
   gates.safety = { ok: false, evidence: { finalPublishClicked: false, guardArmed: false, blockedAttempts: 0 } };
+}
+if (phase === "publish") {
+  const published = publishAuthorized && process.env.VIDEO_PUBLISHER_V2_PUBLISH_AUTHORIZED === "1";
+  const pubResult = {
+    schemaVersion: 1,
+    platform,
+    phase: "publish",
+    taskSpaceId,
+    taskSpace,
+    observedAt: new Date().toISOString(),
+    publishAuthorizedThisRun: published,
+    finalPublishClicked: published,
+    published,
+    liveUrl: published ? `https://example.test/${platform}/mock` : null,
+    gates: {},
+    blocker: published ? null : { code: "PUBLISH_NOT_AUTHORIZED", message: "missing flag", retryable: false, requiresUser: false },
+  };
+  if (process.env.VIDEO_PUBLISHER_V2_MOCK_LOG) fs.appendFileSync(process.env.VIDEO_PUBLISHER_V2_MOCK_LOG, JSON.stringify({ at: Date.now(), event: "end", platform, phase }) + "\n");
+  console.log("VIDEO_PUBLISHER_V2_RESULT:" + JSON.stringify(pubResult));
+  process.exit(0);
 }
 const result = {
   schemaVersion: 1,

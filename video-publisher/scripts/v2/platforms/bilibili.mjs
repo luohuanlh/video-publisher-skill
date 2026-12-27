@@ -7,6 +7,7 @@ const bilibiliVideoStem = bilibiliVideoName.replace(/\.[^.]+$/,'');
 const bilibiliCustomCover = pkg.cover?.uploadCustomCover === true;
 const bilibiliCoverPath = String(pkg.cover?.horizontal4x3Path || '');
 const bilibiliCoverStrategy = String(pkg.bilibiliCoverStrategy || (bilibiliCustomCover?'custom':'platform-default'));
+const bilibiliAllowPartialTags = pkg.bilibiliAllowPartialTags === true;
 
 async function inspectBilibili() {
   const state=await js(String.raw`((expectedName,expectedStem,expectedTitle,expectedDescription,requestedTags,allowedAutoTags) => {
@@ -36,7 +37,7 @@ async function inspectBilibili() {
     video:state.uploaded&&!state.uploading&&!state.failed?okGate({filename:bilibiliVideoName,stable:true,anyUploaded:state.anyUploaded,filenameVisible:state.filenameVisible,savedDraftEdit:state.savedDraftEdit}):failedGate({uploaded:state.uploaded,uploading:state.uploading,failed:state.failed,restoreBanner:state.restoreBanner,anyUploaded:state.anyUploaded,filenameVisible:state.filenameVisible,savedDraftEdit:state.savedDraftEdit}),
     title:state.title===bilibiliTitle?okGate({expected:bilibiliTitle,actual:state.title}):failedGate({expected:bilibiliTitle,actual:state.title}),
     description:state.desc===compactText(bilibiliDescription)?okGate({expected:bilibiliDescription,actual:state.desc}):failedGate({expected:bilibiliDescription,actual:state.desc}),
-    tags:state.missing.length===0&&state.malformed.length===0&&state.duplicates.length===0&&state.unexpected.length===0?okGate({requested:bilibiliTags,chips:state.chips,allowedAuto:bilibiliAllowedAutoTags}):failedGate({requested:bilibiliTags,chips:state.chips,missing:state.missing,malformed:state.malformed,duplicates:state.duplicates,unexpected:state.unexpected,allowedAuto:bilibiliAllowedAutoTags}),
+    tags:(state.missing.length===0||(bilibiliAllowPartialTags&&state.chips.length>0))&&state.malformed.length===0&&state.duplicates.length===0&&state.unexpected.length===0?okGate({requested:bilibiliTags,chips:state.chips,allowedAuto:bilibiliAllowedAutoTags,...(state.missing.length?{missing:state.missing,partialTagsAllowed:true,warning:'platform_rejected_tags_warned'}:{})}):failedGate({requested:bilibiliTags,chips:state.chips,missing:state.missing,malformed:state.malformed,duplicates:state.duplicates,unexpected:state.unexpected,allowedAuto:bilibiliAllowedAutoTags}),
     original:state.noMark&&state.selfMade?okGate({noMark:true,selfMade:true,inputValue:state.creationInput}):failedGate({noMark:state.noMark,selfMade:state.selfMade,inputValue:state.creationInput}),
     cover:customCoverOk||platformAiCoverOk||defaultCoverOk?okGate({strategy:bilibiliCoverStrategy,custom:bilibiliCustomCover,urls:state.coverUrls,receipt}):failedGate({strategy:bilibiliCoverStrategy,custom:bilibiliCustomCover,urls:state.coverUrls,receipt,reason:bilibiliCoverStrategy==='custom'&&!receipt?'custom cover receipt missing':bilibiliCoverStrategy==='platform-ai'&&!receipt?'platform AI cover receipt missing':'cover not verified'}),
     noBlockingDialog:state.dialogs.length===0?okGate({active:[]}):failedGate({active:state.dialogs}),
@@ -157,6 +158,7 @@ async function rebuildBilibiliTagsV2(){
   const removed=[];
   for(let pass=0;pass<12;pass+=1){const current=await inspectBilibili();const unexpected=current.gates.tags.evidence?.unexpected||[];if(!unexpected.length)break;const target=unexpected[0];const result=await js(String.raw`((target) => {const compact=v=>String(v||'').replace(/\s+/g,' ').trim();const el=[...document.querySelectorAll('#tag-container .tag-pre-wrp .label-item-v2-container')].find(el=>compact(el.querySelector('.label-item-v2-content')?.innerText||el.innerText||el.textContent||'').toLowerCase()===String(target).toLowerCase());if(!el)return {ok:false,reason:'unexpected bilibili tag chip missing',target};if(typeof el.__vue__?.close==='function')el.__vue__.close();else{const close=el.querySelector('.close,[class*="close"],svg');if(!close)return {ok:false,reason:'bilibili tag close control missing',target};close.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}))}return {ok:true,target}})(${JSON.stringify(target)})`);if(!result.ok)return {ok:false,reason:result.reason,removed,evidence:current.gates.tags.evidence};removed.push(target);await wait(.8)}
   const attempts=[];
+  const rejectedTags=[];
   for(const tag of bilibiliTags){
     let current=await inspectBilibili();
     if(current.gates.tags.evidence?.chips?.some(chip=>chip.toLowerCase()===tag.toLowerCase()))continue;
@@ -180,9 +182,12 @@ async function rebuildBilibiliTagsV2(){
       }
       attempts.push({tag,attempt,committed});
     }
-    if(!committed)return {ok:false,reason:`bilibili tag did not persist: ${tag}`,removed,attempts,evidence:current.gates.tags.evidence};
+    if(!committed)rejectedTags.push(tag);
   }
   const after=await inspectBilibili();
+  if(rejectedTags.length>0){
+    return {ok:false,reason:`bilibili tag did not persist: ${rejectedTags.join(', ')}`,rejectedTags,removed,attempts,evidence:after.gates.tags.evidence};
+  }
   return after.gates.tags.ok?{ok:true,removed,attempts}:{ok:false,reason:'bilibili tag set is not exact',removed,attempts,evidence:after.gates.tags.evidence};
 }
 
@@ -281,7 +286,8 @@ async function mutateBilibili(){
   if(actions.declaration&&!actions.declaration.ok)return {...(await inspectBilibili()),blocker:typedBlocker('ACTION_FAILED','B站创作声明没有持久化',{evidence:actions.declaration})};
   if(!before.gates.tags.ok){
     actions.tags=await rebuildBilibiliTagsV2();
-    if(!actions.tags.ok)mutationBlockers.push(typedBlocker('PLATFORM_REJECTED_METADATA',actions.tags.reason,{retryable:true,evidence:actions.tags}));
+    const canWarnOnly=bilibiliAllowPartialTags&&Array.isArray(actions.tags.rejectedTags)&&actions.tags.rejectedTags.length>0&&(actions.tags.evidence?.chips?.length||0)>0&&!(actions.tags.evidence?.malformed?.length)&&!(actions.tags.evidence?.duplicates?.length)&&!(actions.tags.evidence?.unexpected?.length);
+    if(!actions.tags.ok&&!canWarnOnly)mutationBlockers.push(typedBlocker('PLATFORM_REJECTED_METADATA',actions.tags.reason,{retryable:true,evidence:actions.tags}));
   }
   const receipts={};
   if(bilibiliCoverStrategy==='custom'&&!before.gates.cover.ok){
@@ -303,5 +309,47 @@ async function mutateBilibili(){
 }
 
 async function quarantineBilibili(){let before=await inspectBilibili();if(before.gates.video.evidence?.restoreBanner){const resumed=await resumeBilibiliLocalDraftIfPresent();if(!resumed.ok)return {...before,blocker:typedBlocker('ACTION_FAILED',resumed.reason)};await wait(4);before=await inspectBilibili();if(before.gates.draftIdentity.ok)return {...before,quarantine:{safeToUpload:true,resumedTarget:true}}}if(before.gates.draftIdentity.ok)return {...before,quarantine:{safeToUpload:!before.gates.video.ok,skipped:true}};const saved=await js(String.raw`(() => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const button=[...document.querySelectorAll('button,[role="button"],div,span')].find(el=>c(el.innerText||el.textContent||'')==='存草稿'&&el.getBoundingClientRect().width>20);if(!button)return {ok:false,reason:'bilibili save-draft button missing'};button.click();return {ok:true}})()`);if(!saved.ok)return {...before,blocker:typedBlocker('ACTION_FAILED',saved.reason)};await wait(4);await gotoAndWait(PLATFORM_URLS.bilibili,{timeout:45,settle:2});await wait(3);const after=await inspectBilibili();const safe=!after.gates.video.ok&&after.gates.draftIdentity.ok;return {...after,quarantine:{safeToUpload:safe,saved:true},blocker:safe?null:typedBlocker('STATE_AMBIGUOUS','B站旧草稿保存后没有回到干净上传页',{retryable:true})}}
+
+async function publishPlatform(){
+  const pre=await inspectBilibili();
+  if(!pre.gates.title.ok||!pre.gates.video.ok){
+    return {published:false,finalPublishClicked:false,blocker:typedBlocker('STATE_AMBIGUOUS','B站发布前标题或视频未就绪',{evidence:{title:pre.gates.title,video:pre.gates.video}})};
+  }
+  let draftId=new URL(await js(String.raw`(() => location.href)()`)).searchParams.get('draftId')||null;
+  const guardBefore=await inspectFinalPublishGuard();
+  if(guardBefore.armed||!draftId){
+    const saved=await js(String.raw`(() => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const b=[...document.querySelectorAll('button,[role="button"],span,div')].find(el=>c(el.innerText||el.textContent||'')==='存草稿'&&el.getBoundingClientRect().width>20);if(!b)return false;b.click();return true})()`);
+    if(!saved)return {published:false,finalPublishClicked:false,blocker:typedBlocker('ACTION_FAILED','B站存草稿按钮未找到')};
+    await wait(4);
+    draftId=await js(String.raw`(() => new URL(location.href).searchParams.get('draftId')||null)()`);
+    if(!draftId){
+      await gotoAndWait('https://member.bilibili.com/platform/upload-manager/article?group=draft',{timeout:45,settle:3});
+      draftId=await js(String.raw`((title) => {
+        const card=[...document.querySelectorAll('.article-card, .draft-item, li, div')].find(el=>String(el.innerText||'').includes(title)&&el.querySelector('a[href*="draftId="]'));
+        const href=card?.querySelector('a[href*="draftId="]')?.getAttribute('href')||'';
+        const m=href.match(/draftId=(\d+)/);
+        return m?m[1]:null;
+      })(${JSON.stringify(bilibiliTitle)})`);
+    }
+    if(draftId){
+      await gotoAndWait(`https://member.bilibili.com/platform/upload/video/frame?type=draft&draftId=${draftId}`,{timeout:45,settle:3});
+    }else{
+      await gotoAndWait(PLATFORM_URLS.bilibili,{timeout:45,settle:3});
+      await resumeBilibiliLocalDraftIfPresent();
+      await wait(3);
+    }
+    const guardAfter=await inspectFinalPublishGuard();
+    if(guardAfter.armed)return {published:false,finalPublishClicked:false,draftId,blocker:typedBlocker('STATE_AMBIGUOUS','B站重加载后发布保护仍未卸载',{evidence:guardAfter})};
+  }
+  const clean=await inspectBilibili();
+  if(!clean.gates.title.ok)return {published:false,finalPublishClicked:false,draftId,blocker:typedBlocker('STATE_AMBIGUOUS','B站干净草稿标题不一致',{evidence:clean.gates.title})};
+  const submitSel=await js(String.raw`(() => {const c=v=>String(v||'').replace(/\s+/g,' ').trim();const b=[...document.querySelectorAll('button,[role="button"],span.submit-add,div')].find(el=>c(el.innerText||el.textContent||'')==='立即投稿'&&el.getBoundingClientRect().width>20&&!el.disabled);if(!b)return null;b.id='vp2-bili-publish-now';b.scrollIntoView({block:'center'});return '#vp2-bili-publish-now'})()`);
+  if(!submitSel)return {published:false,finalPublishClicked:false,draftId,blocker:typedBlocker('SELECTOR_DRIFT','B站立即投稿按钮未找到')};
+  await click(submitSel,{label:'authorized publish bilibili'});
+  await wait(6);
+  const done=await js(String.raw`(() => String(document.body?.innerText||'').replace(/\s+/g,' ').slice(0,500))()`);
+  const published=/稿件投递成功|已发布|投递成功/.test(done);
+  return {published,finalPublishClicked:true,draftId,liveUrl:null,evidence:{doneSample:done.slice(0,260)},...(published?{}:{blocker:typedBlocker('STATE_AMBIGUOUS','已点击B站立即投稿，但未回读到成功提示',{evidence:{done}})})};
+}
 
 async function runPlatformPhase(){if(phase==='inspect'||phase==='verify')return await inspectBilibili();if(phase==='upload')return await uploadBilibili();if(phase==='mutate')return await mutateBilibili();if(phase==='quarantine')return await quarantineBilibili();return {...(await inspectBilibili()),blocker:typedBlocker('ACTION_FAILED',`unsupported Bilibili phase: ${phase}`)}}

@@ -33,7 +33,7 @@ const platformFiles = {
 };
 
 function usage() {
-  return "Usage: run-platform.mjs <platform> <package.json> <inspect|upload|mutate|verify|quarantine> [task-suffix] [task-space-id] [--confirm-original-rights]";
+  return "Usage: run-platform.mjs <platform> <package.json> <inspect|upload|mutate|verify|quarantine|publish> [task-suffix] [task-space-id] [--confirm-original-rights] [--publish-authorized]";
 }
 
 function runEgo(script) {
@@ -51,18 +51,23 @@ function runEgo(script) {
 
 const rawArgs = process.argv.slice(2);
 const originalRightsConfirmed = rawArgs.includes("--confirm-original-rights");
-const positional = rawArgs.filter(arg => arg !== "--confirm-original-rights");
+const publishAuthorized = rawArgs.includes("--publish-authorized");
+const positional = rawArgs.filter(arg => arg !== "--confirm-original-rights" && arg !== "--publish-authorized");
 if (positional.some(arg => arg.startsWith("--"))) {
   console.error(usage());
   process.exit(2);
 }
 const [platform, rawPackagePath, phase, taskSuffix = "manual", taskSpaceRef = ""] = positional;
-if (!PLATFORMS.includes(platform) || !rawPackagePath || !["inspect", "upload", "mutate", "verify", "quarantine"].includes(phase)) {
+if (!PLATFORMS.includes(platform) || !rawPackagePath || !["inspect", "upload", "mutate", "verify", "quarantine", "publish"].includes(phase)) {
   console.error(usage());
   process.exit(2);
 }
 if (phase === "quarantine" && platform !== "bilibili") {
   console.error("quarantine is supported only for bilibili");
+  process.exit(2);
+}
+if (phase === "publish" && (!publishAuthorized || process.env.VIDEO_PUBLISHER_V2_PUBLISH_AUTHORIZED !== "1")) {
+  console.error("publish phase requires explicit single-run --publish-authorized and VIDEO_PUBLISHER_V2_PUBLISH_AUTHORIZED=1");
   process.exit(2);
 }
 const config = loadConfig({ requireOnboarded: true });
@@ -83,6 +88,7 @@ const header = [
   'import path from "node:path";',
   `const platform = ${JSON.stringify(platform)};`,
   `const phase = ${JSON.stringify(phase)};`,
+  `const publishAuthorized = ${JSON.stringify(phase === "publish" && publishAuthorized && process.env.VIDEO_PUBLISHER_V2_PUBLISH_AUTHORIZED === "1")};`,
   `const taskName = ${JSON.stringify(process.env.VIDEO_PUBLISHER_V2_TASK_NAME || `video publisher v2 ${platform} ${taskSuffix}`)};`,
   `const taskSpaceRef = ${JSON.stringify(taskSpaceRef)};`,
   `const packagePath = ${JSON.stringify(packagePath)};`,

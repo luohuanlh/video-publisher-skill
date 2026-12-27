@@ -40,6 +40,7 @@ function parseArgs(argv) {
   const options = {
     inspectOnly: false,
     originalRightsConfirmed: false,
+    publishAuthorized: false,
     originalityPolicy: config.declarations.originalityPolicy,
     stateRoot: DEFAULT_ROOT,
     jobId: "",
@@ -51,6 +52,7 @@ function parseArgs(argv) {
     const arg = argv[index];
     if (arg === "--inspect-only") { options.inspectOnly = true; continue; }
     if (arg === "--confirm-original-rights") { options.originalRightsConfirmed = true; continue; }
+    if (arg === "--publish-authorized") { options.publishAuthorized = true; continue; }
     const setters = {
       "--state-root": value => { options.stateRoot = path.resolve(value); },
       "--job-id": value => { options.jobId = value; },
@@ -65,7 +67,10 @@ function parseArgs(argv) {
     if (arg.startsWith("--")) throw new UsageError(`Unknown option: ${arg}`);
     positional.push(arg);
   }
-  if (!positional.length) throw new UsageError("Usage: publisher.mjs <package.json> [task-suffix] [platform...] [--inspect-only|--confirm-original-rights]");
+  if (options.inspectOnly && options.publishAuthorized) {
+    throw new UsageError("--publish-authorized cannot be combined with --inspect-only");
+  }
+  if (!positional.length) throw new UsageError("Usage: publisher.mjs <package.json> [task-suffix] [platform...] [--inspect-only|--confirm-original-rights|--publish-authorized]");
   const packagePath = path.resolve(positional.shift());
   let taskSuffix = "manual";
   if (positional.length && !PLATFORMS.includes(positional[0])) taskSuffix = positional.shift();
@@ -303,23 +308,87 @@ async function main() {
   if (retryTargets.length) await runPool(retryTargets, args.checkConcurrency, platform => invoke(platform, "verify"));
 
   const complete = args.platforms.every(platform => state.platforms[platform].verdict?.ready === true);
-  state.status = complete ? "ready" : "blocked";
+  let allPublished = true;
+  if (args.publishAuthorized && !inputChannelBroken) {
+    const publishTargets = runnablePlatforms.filter(platform => state.platforms[platform].verdict?.ready === true);
+    console.error(`[video-publisher-v2] publish authorized (single-run) serial: ${publishTargets.join(",") || "none"}`);
+    for (const platform of publishTargets) {
+      if (inputChannelBroken) { allPublished = false; break; }
+      await ui.enqueue(async () => {
+        const item = state.platforms[platform];
+        const runnerArgs = [
+          runnerPath,
+          platform,
+          args.packagePath,
+          "publish",
+          `${args.taskSuffix}-${jobId}`,
+          item.taskSpaceId ? String(item.taskSpaceId) : "",
+          "--publish-authorized",
+        ];
+        if (args.originalRightsConfirmed) runnerArgs.push("--confirm-original-rights");
+        const execution = await runCapture(process.execPath, runnerArgs, {
+          env: {
+            ...process.env,
+            VIDEO_PUBLISHER_V2_PUBLISH_AUTHORIZED: "1",
+            VIDEO_PUBLISHER_V2_RECEIPTS: JSON.stringify(item.receipts || {}),
+            VIDEO_PUBLISHER_V2_CHECKPOINT_PATH: store.receiptCheckpointPath(platform),
+            VIDEO_PUBLISHER_V2_FINGERPRINT: state.fingerprint,
+            VIDEO_PUBLISHER_V2_TASK_NAME: item.taskSpaceName || "",
+          },
+        });
+        const result = parseV2Result(`${execution.stdout}\n${execution.stderr}`);
+        item.published = result.published === true;
+        item.liveUrl = result.liveUrl || null;
+        item.draftId = result.draftId || null;
+        if (result.published === true) {
+          item.status = "published";
+        } else {
+          allPublished = false;
+          if (result.blocker?.code === BLOCKER.INPUT_CHANNEL_BROKEN) inputChannelBroken = true;
+          item.status = "publish_blocked";
+          item.publishBlocker = result.blocker || null;
+        }
+        console.error(`[video-publisher-v2] ${platform} publish: ${result.published === true ? (result.liveUrl || "PUBLISHED") : (result.blocker?.code || "FAILED")}`);
+      });
+    }
+    await ui.idle();
+    allPublished = allPublished && args.platforms.every(platform => state.platforms[platform].published === true);
+  }
+  state.status = args.publishAuthorized
+    ? (complete && allPublished ? "published" : "blocked")
+    : (complete ? "ready" : "blocked");
   await store.save(); await store.close();
-  console.log(JSON.stringify(summary(state, args.platforms, store.statePath), null, 2));
-  if (!complete) process.exitCode = 10;
+  console.log(JSON.stringify(summary(state, args.platforms, store.statePath, args.publishAuthorized), null, 2));
+  if (!complete || (args.publishAuthorized && !allPublished)) process.exitCode = 10;
 }
 
-function summary(state, platforms, statePath) {
+function summary(state, platforms, statePath, publishAuthorizedThisRun = false) {
   return {
     schemaVersion: 3,
     jobId: state.jobId,
     status: state.status,
     ready: platforms.every(platform => state.platforms[platform].verdict?.ready === true),
+    ...(publishAuthorizedThisRun ? {
+      publishAuthorizedThisRun: true,
+      published: platforms.every(platform => state.platforms[platform].published === true),
+    } : {}),
     statePath,
     scheduler: state.scheduler,
     platforms: Object.fromEntries(platforms.map(platform => {
       const item = state.platforms[platform];
-      return [platform, { status: item.status, taskSpaceId: item.taskSpaceId, ready: item.verdict?.ready === true, missing: item.verdict?.missing || [], blocker: item.verdict?.blocker || null, evidencePath: item.lastEvidencePath || null }];
+      return [platform, {
+        status: item.status,
+        taskSpaceId: item.taskSpaceId,
+        ready: item.verdict?.ready === true,
+        ...(publishAuthorizedThisRun ? {
+          published: item.published === true,
+          liveUrl: item.liveUrl || null,
+          ...(item.publishBlocker ? { publishBlocker: item.publishBlocker } : {}),
+        } : {}),
+        missing: item.verdict?.missing || [],
+        blocker: item.verdict?.blocker || null,
+        evidencePath: item.lastEvidencePath || null,
+      }];
     })),
   };
 }
